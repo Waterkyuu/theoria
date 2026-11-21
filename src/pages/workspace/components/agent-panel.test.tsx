@@ -101,7 +101,7 @@ describe("AgentPanel", () => {
 		expect(screen.queryByText("打开记录")).not.toBeInTheDocument();
 	});
 
-	it("renders Agent response Markdown as formatted content", () => {
+	it("renders Agent response Markdown as formatted content", async () => {
 		render(
 			<AgentPanel
 				agent={{ ...RUNNING_AGENT, status: "completed" }}
@@ -117,7 +117,7 @@ describe("AgentPanel", () => {
 		);
 
 		expect(
-			screen.getByText("尚未正式发布 GPT-6.0", { selector: "strong" }),
+			await screen.findByText("尚未正式发布 GPT-6.0", { selector: "strong" }),
 		).toBeInTheDocument();
 		expect(
 			screen.getByRole("link", { name: "OpenAI 官方模型目录" }),
@@ -160,7 +160,7 @@ describe("AgentPanel", () => {
 	});
 });
 
-it("renders tables and math in Agent responses using the shared Markdown configuration", () => {
+it("renders tables and math in Agent responses using the shared Markdown configuration", async () => {
 	render(
 		<AgentPanel
 			agent={{ ...RUNNING_AGENT, status: "completed" }}
@@ -174,7 +174,7 @@ it("renders tables and math in Agent responses using the shared Markdown configu
 			}}
 		/>,
 	);
-	expect(screen.getByRole("table")).toBeVisible();
+	expect(await screen.findByRole("table")).toBeVisible();
 	expect(screen.getByRole("columnheader", { name: "Formula" })).toBeVisible();
 	// MathML is readable by assistive technology, but JSDOM does not implement its computed styles.
 	expect(screen.getAllByRole("math", { hidden: true })).toHaveLength(2);

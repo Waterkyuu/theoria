@@ -81,7 +81,7 @@ it("starts with frontmatter and saves every file without changing the name", asy
 		"# Guide",
 	);
 	await user.click(screen.getByRole("button", { name: "预览" }));
-	expect(screen.getByRole("heading", { name: "Guide" })).toBeVisible();
+	expect(await screen.findByRole("heading", { name: "Guide" })).toBeVisible();
 	await user.click(screen.getByRole("button", { name: "SKILL.md" }));
 	expect(screen.getByRole("textbox", { name: "SKILL.md" })).toHaveValue(
 		manifest,
@@ -157,7 +157,9 @@ it.each(["", "Creates release notes for users."])(
 			description,
 		);
 		expect(metadata.queryByText("---")).not.toBeInTheDocument();
-		expect(screen.getByRole("heading", { name: "Instructions" })).toBeVisible();
+		expect(
+			await screen.findByRole("heading", { name: "Instructions" }),
+		).toBeVisible();
 	},
 );
 
@@ -442,7 +444,7 @@ it("renders Markdown tables in preview and preserves their source when switching
 	await user.clear(screen.getByRole("textbox", { name: "SKILL.md" }));
 	await user.type(screen.getByRole("textbox", { name: "SKILL.md" }), markdown);
 	await user.click(screen.getByRole("button", { name: "预览" }));
-	const table = screen.getByRole("table");
+	const table = await screen.findByRole("table");
 	expect(
 		within(table).getByRole("columnheader", { name: "File" }),
 	).toBeVisible();
@@ -473,7 +475,7 @@ it("renders inline and block math while preserving the editable Markdown source"
 	);
 	await user.click(screen.getByRole("button", { name: "预览" }));
 	// JSDOM cannot compute MathML styles; inspect its semantic role without a visibility calculation.
-	const formulas = screen.getAllByRole("math", { hidden: true });
+	const formulas = await screen.findAllByRole("math", { hidden: true });
 	expect(formulas).toHaveLength(2);
 	expect(formulas[1].getAttribute("display")).toBe("block");
 	await user.click(screen.getByRole("button", { name: "编辑" }));
@@ -498,7 +500,7 @@ it("keeps code literal and leaves the preview usable when a formula is invalid",
 		</MemoryRouter>,
 	);
 	await user.click(screen.getByRole("button", { name: "预览" }));
-	expect(screen.getByText("$literal$")).toBeVisible();
+	expect(await screen.findByText("$literal$")).toBeVisible();
 	expect(screen.getByText("\\frac{a}")).toBeVisible();
 	expect(screen.getByRole("heading", { name: "Still readable" })).toBeVisible();
 	expect(screen.getAllByRole("math", { hidden: true })).toHaveLength(1);
