@@ -10,7 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, beforeEach, describe, it } from "vitest";
+import { afterEach, beforeEach, describe, it } from "node:test";
 
 const HOOK_PATH = join(
 	dirname(fileURLToPath(import.meta.url)),
@@ -32,102 +32,70 @@ describe("review_agents_before_commit", () => {
 	beforeEach(() => {
 		repository = mkdtempSync(join(tmpdir(), "codex-hook-"));
 		execFileSync("git", ["init", "--quiet", repository]);
-		write("src/AGENTS.md", "REACT_INSTRUCTIONS");
-		write("src-tauri/AGENTS.md", "RUST_INSTRUCTIONS");
+		write("src/AGENTS.md", "RUST_INSTRUCTIONS");
 	});
 
 	afterEach(() => {
 		rmSync(repository, { recursive: true, force: true });
 	});
 
-	it("injects only Rust instructions for staged Rust files", () => {
-		stage("src-tauri/src/lib.rs");
-
-		const result = runHook("git commit -m 'feat: rust'");
-		const context = result.hookSpecificOutput.additionalContext;
-
-		assert.equal(result.hookSpecificOutput.permissionDecision, "deny");
-		assert.match(context, /RUST_INSTRUCTIONS/);
-		assert.doesNotMatch(context, /REACT_INSTRUCTIONS/);
+	it("loads the Rust review instructions for staged desktop code", () => {
+		stage("src/desktop/mod.rs");
+		stage("Cargo.toml");
+		const result = runHook("git commit -m 'feat: desktop'");
+		const output = result.hookSpecificOutput;
+		assert.equal(output.permissionDecision, "deny");
+		assert.match(output.additionalContext, /src\/AGENTS\.md/);
+		assert.match(output.additionalContext, /RUST_INSTRUCTIONS/);
 	});
 
-	for (const sourceFile of ["src/example.ts", "src/example.tsx"]) {
-		it(`injects only React instructions for ${sourceFile}`, () => {
-			stage(sourceFile);
+	it("leaves non-Rust commits alone", () => {
+		stage("src/AGENTS.md");
+		stage(".codex/hooks/example.mjs");
 
-			const result = runHook("git commit -m 'feat: react'");
-			const context = result.hookSpecificOutput.additionalContext;
-
-			assert.match(context, /REACT_INSTRUCTIONS/);
-			assert.doesNotMatch(context, /RUST_INSTRUCTIONS/);
-		});
-	}
-
-	it("ignores non-source files in scoped directories", () => {
-		stage("src-tauri/tauri.conf.json");
-		stage("src/styles.css");
-
-		const completed = invokeHook("git commit -m 'chore: config and styles'");
-
+		const completed = invokeHook("git commit -m 'chore: hooks'");
 		assert.equal(completed.status, 0);
 		assert.equal(completed.stdout, "");
 	});
 
 	it("inspects the repository selected by git -C", () => {
-		stage("src-tauri/src/lib.rs");
+		stage("src/lib.rs");
 		const targetRepository = mkdtempSync(join(tmpdir(), "codex-hook-target-"));
 
 		try {
 			execFileSync("git", ["init", "--quiet", targetRepository]);
 			const targetInstructions = join(targetRepository, "src/AGENTS.md");
 			mkdirSync(dirname(targetInstructions), { recursive: true });
-			writeFileSync(targetInstructions, "TARGET_REACT_INSTRUCTIONS", "utf8");
-			const targetFile = join(targetRepository, "src/example.ts");
+			writeFileSync(targetInstructions, "TARGET_GUIDANCE", "utf8");
+			const targetFile = join(targetRepository, "src/main.rs");
 			writeFileSync(targetFile, "change", "utf8");
-			execFileSync("git", ["-C", targetRepository, "add", "src/example.ts"]);
+			execFileSync("git", ["-C", targetRepository, "add", "src/main.rs"]);
 
 			const result = runHook(
 				`git -C "${targetRepository}" commit -m 'feat: target'`,
 			);
 			const context = result.hookSpecificOutput.additionalContext;
 
-			assert.match(context, /TARGET_REACT_INSTRUCTIONS/);
+			assert.match(context, /TARGET_GUIDANCE/);
 			assert.doesNotMatch(context, /RUST_INSTRUCTIONS/);
 		} finally {
 			rmSync(targetRepository, { recursive: true, force: true });
 		}
 	});
 
-	it("blocks mixed commits without injecting either instruction file", () => {
-		stage("src-tauri/src/lib.rs");
-		stage("src/example.ts");
-
-		const result = runHook("git commit -m 'feat: mixed'");
-		const output = result.hookSpecificOutput;
-
-		assert.equal(output.permissionDecision, "deny");
-		assert.match(
-			output.additionalContext,
-			/Split the staged Rust and React changes/,
-		);
-		assert.doesNotMatch(output.additionalContext, /RUST_INSTRUCTIONS/);
-		assert.doesNotMatch(output.additionalContext, /REACT_INSTRUCTIONS/);
-	});
-
-	it("ignores commits without Rust or React files", () => {
-		stage("README.md");
-
-		const completed = invokeHook("git commit -m 'docs: update'");
-
-		assert.equal(completed.status, 0);
-		assert.equal(completed.stdout, "");
+	it("requires the scoped guidance even on a marked retry", () => {
+		stage("tests/storage.rs");
+		rmSync(join(repository, "src/AGENTS.md"));
+		const result = runHook("CODEX_AGENTS_REVIEWED=1 git commit -m 'test: storage'");
+		assert.equal(result.hookSpecificOutput.permissionDecision, "deny");
+		assert.match(result.hookSpecificOutput.permissionDecisionReason, /src\/AGENTS\.md/);
 	});
 
 	it("allows a retried commit carrying the review marker", () => {
-		stage("src/example.ts");
+		stage("src/main.rs");
 
 		const completed = invokeHook(
-			"CODEX_AGENTS_REVIEWED=1 git commit -m 'feat: react'",
+			"CODEX_AGENTS_REVIEWED=1 git commit -m 'feat: desktop'",
 		);
 
 		assert.equal(completed.status, 0);

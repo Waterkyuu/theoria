@@ -6,9 +6,7 @@ import { extname, join, resolve } from "node:path";
 
 const COMMIT_PATTERN =
 	/(?:^|[;&|]\s*)(?<reviewed>CODEX_AGENTS_REVIEWED=1\s+)?git(?:\s+-C\s+(?<directory>'[^']*'|"[^"]*"|\S+))?\s+commit(?:\s|$)/;
-const REACT_EXTENSIONS = new Set([".ts", ".tsx"]);
-const REACT_INSTRUCTIONS = "src/AGENTS.md";
-const RUST_INSTRUCTIONS = "src-tauri/AGENTS.md";
+const instructionsPath = "src/AGENTS.md";
 
 // A synchronous denial gives Codex the selected instructions before it retries the commit.
 function deny(reason, context) {
@@ -71,27 +69,7 @@ try {
 	process.exit(0);
 }
 
-const hasRust = stagedFiles.some((path) => extname(path) === ".rs");
-const hasReact = stagedFiles.some((path) =>
-	REACT_EXTENSIONS.has(extname(path)),
-);
-
-if (hasRust && hasReact) {
-	deny(
-		"Rust and React files are staged together.",
-		"Split the staged Rust and React changes into separate commits. " +
-			"No scoped AGENTS.md file was injected.",
-	);
-	process.exit(0);
-}
-
-const instructionsPath = hasRust
-	? RUST_INSTRUCTIONS
-	: hasReact
-		? REACT_INSTRUCTIONS
-		: null;
-
-if (instructionsPath === null) {
+if (!stagedFiles.some((path) => extname(path) === ".rs")) {
 	process.exit(0);
 }
 
