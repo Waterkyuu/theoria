@@ -10,9 +10,7 @@
   <p><strong>Privacy first. All data stays local, with application records stored in SQLite.</strong></p>
 
   <p>
-    <img src="https://img.shields.io/badge/Tauri-2-24C8DB?style=flat-square&logo=tauri&logoColor=white" alt="Tauri 2" />
-    <img src="https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=white" alt="React 19" />
-    <img src="https://img.shields.io/badge/TypeScript-7.0-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript 7.0" />
+    <img src="https://img.shields.io/badge/Native%20Shell-0.9-171717?style=flat-square" alt="Native Shell 0.9" />
     <img src="https://img.shields.io/badge/Rust-Stable-000000?style=flat-square&logo=rust&logoColor=white" alt="Rust Stable" />
     <img src="https://img.shields.io/badge/Platform-Desktop-64748B?style=flat-square" alt="Desktop" />
   </p>
@@ -24,6 +22,24 @@
 </div>
 
 ---
+
+## Run the native desktop
+
+The default Cargo target uses Rust and [Native Shell](https://github.com/longbridge/nsh).
+Install Rust 1.97 or newer and the native development tools for your platform.
+Linux builds need GTK 4.14 or newer (`libgtk-4-dev` on Ubuntu 24.04).
+
+```sh
+cargo run --manifest-path src-tauri/Cargo.toml
+```
+
+The native app uses the existing Theoria SQLite database. Close the previous client
+before switching. For visual comparisons, `pnpm tauri dev` starts the earlier
+React and Tailwind client with the `legacy-tauri` feature.
+
+Install [prek](https://github.com/j178/prek) and run `prek install --allow-missing-config`
+once per checkout. The hooks use Cargo for Rust and the repository's pnpm tools for
+frontend and configuration changes.
 
 ## Product Preview
 
