@@ -2,7 +2,7 @@ name: Merge Dependabot updates
 
 on:
   workflow_run:
-    workflows: [CI, UI Check, Benchmark]
+    workflows: [CI, Benchmark]
     types: [completed]
 
 jobs:
@@ -37,7 +37,7 @@ jobs:
             exit 0
           fi
 
-          for workflow in ci.yml ui.yml benchmark.yml; do
+          for workflow in ci.yml benchmark.yml; do
             runs=$(gh api -X GET "$repo/actions/workflows/$workflow/runs" \
               -f event=pull_request -f branch="$HEAD_BRANCH" -f head_sha="$HEAD_SHA")
             if ! jq -e '
