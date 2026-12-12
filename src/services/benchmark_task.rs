@@ -104,7 +104,7 @@ impl BenchmarkTaskService {
         .map_err(|_| AppError::WorkerFailed)
     }
 
-    /// An owned setup worker retains serialization even if the initiating webview closes.
+    /// An owned setup worker retains serialization even if the initiating window closes.
     pub(crate) async fn repair_environment(
         &self,
         action: crate::adapters::benchmark_environment::EnvironmentAction,
@@ -159,7 +159,7 @@ impl BenchmarkTaskService {
         Ok(detail)
     }
 
-    /// Keeps execution ownership in the service after the initiating webview request returns.
+    /// Keeps execution ownership in the service after the initiating view closes.
     fn dispatch(&self, task_id: String, caches: AgentRuntimeCaches) {
         let worker = self.clone();
         // Dropping a Tokio JoinHandle detaches the task. Its lifecycle remains observable through
