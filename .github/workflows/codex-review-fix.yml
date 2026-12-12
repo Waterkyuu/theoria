@@ -14,6 +14,9 @@ permissions:
   issues: write
   pull-requests: write
 
+env:
+  RUST_TEST_THREADS: "2"
+
 jobs:
   fix:
     name: Fix maintainability review findings
@@ -124,22 +127,6 @@ jobs:
           client-id: ${{ vars.THEORIA_AUTOFIX_CLIENT_ID }}
           private-key: ${{ secrets.THEORIA_AUTOFIX_PRIVATE_KEY }}
 
-      - name: Install pnpm
-        if: steps.review.outputs.should-fix == 'true'
-        uses: pnpm/action-setup@v6
-
-      - name: Set up Node.js
-        if: steps.review.outputs.should-fix == 'true'
-        uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: pnpm
-          cache-dependency-path: pnpm-lock.yaml
-
-      - name: Install frontend dependencies
-        if: steps.review.outputs.should-fix == 'true'
-        run: pnpm install --frozen-lockfile
-
       - name: Set up Rust
         if: steps.review.outputs.should-fix == 'true'
         uses: dtolnay/rust-toolchain@stable
@@ -149,8 +136,6 @@ jobs:
       - name: Restore Rust cache
         if: steps.review.outputs.should-fix == 'true'
         uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: ./src-tauri -> target
 
       - name: Check DeepSeek credentials
         if: steps.review.outputs.should-fix == 'true'
@@ -203,9 +188,6 @@ jobs:
             exit 1
           fi
 
-          frontend=false
-          rust=false
-          tauri_build=false
           non_test_lines=0
           while IFS= read -r file; do
             case "${file}" in
@@ -213,27 +195,15 @@ jobs:
                 echo "The action bot changed protected automation file: ${file}" >&2
                 exit 1
                 ;;
-              pnpm-lock.yaml | src-tauri/Cargo.lock | */vendor/* | */generated/* | */migrations/*)
+              Cargo.lock | */Cargo.lock | vendor/* | */vendor/* | generated/* | */generated/* | \
+                migrations/* | */migrations/* | src/db/migration.rs)
                 echo "The action bot changed a protected generated, vendored, migration, or lock file: ${file}" >&2
                 exit 1
                 ;;
-              src-tauri/*)
-                rust=true
-                ;;
-              *)
-                frontend=true
-                ;;
             esac
 
             case "${file}" in
-              src-tauri/Cargo.toml | src-tauri/tauri.conf.json | src-tauri/build.rs | \
-                src-tauri/capabilities/* | src-tauri/permissions/* | src-tauri/src/platform/*)
-                tauri_build=true
-                ;;
-            esac
-
-            case "${file}" in
-              *.test.* | *.spec.* | tests/* | */tests/*)
+              tests/* | */tests/* | */tests.rs)
                 continue
                 ;;
             esac
@@ -259,29 +229,15 @@ jobs:
           git diff HEAD --check
           printf '%s\n' "${changed_files}"
           echo "has-changes=true" >> "${GITHUB_OUTPUT}"
-          echo "frontend=${frontend}" >> "${GITHUB_OUTPUT}"
-          echo "rust=${rust}" >> "${GITHUB_OUTPUT}"
-          echo "tauri-build=${tauri_build}" >> "${GITHUB_OUTPUT}"
 
-      - name: Validate frontend fixes
-        if: steps.changes.outputs.frontend == 'true'
+      - name: Validate native desktop
+        if: steps.changes.outputs.has-changes == 'true'
         run: |
-          pnpm typecheck
-          pnpm check
-          pnpm test
-          pnpm build
-
-      - name: Validate Rust fixes
-        if: steps.changes.outputs.rust == 'true'
-        run: |
-          cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check
-          cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --all-features -- -D warnings
-          cargo test --manifest-path src-tauri/Cargo.toml --all-features
-          cargo check --manifest-path src-tauri/Cargo.toml --all-targets --all-features
-
-      - name: Validate Tauri build
-        if: steps.changes.outputs.tauri-build == 'true'
-        run: pnpm tauri build --no-bundle
+          cargo fmt --all -- --check
+          cargo clippy --locked --all-targets --all-features -- -D warnings
+          cargo test --locked --all-features
+          cargo check --locked --all-targets --all-features
+          cargo build --locked --bin Theoria
 
       - name: Commit and push fixes
         if: steps.changes.outputs.has-changes == 'true'
@@ -316,7 +272,7 @@ jobs:
             echo
             echo "## Validation"
             echo
-            echo "Applicable frontend, Rust, and Tauri checks passed before the fix was pushed."
+            echo "Rust formatting, Clippy, tests, target checks, and the native desktop build passed before the fix was pushed."
             echo
             echo "<!-- codex-review-fix -->"
           } > "${report_path}"

@@ -14,6 +14,9 @@ permissions:
   contents: write
   pull-requests: write
 
+env:
+  RUST_TEST_THREADS: "2"
+
 jobs:
   cleanup:
     name: Audit repository
@@ -57,22 +60,6 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Install pnpm
-        if: steps.preflight.outputs.should-run == 'true'
-        uses: pnpm/action-setup@v6
-
-      - name: Set up Node.js
-        if: steps.preflight.outputs.should-run == 'true'
-        uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: pnpm
-          cache-dependency-path: pnpm-lock.yaml
-
-      - name: Install frontend dependencies
-        if: steps.preflight.outputs.should-run == 'true'
-        run: pnpm install --frozen-lockfile
-
       - name: Set up Rust
         if: steps.preflight.outputs.should-run == 'true'
         uses: dtolnay/rust-toolchain@stable
@@ -82,8 +69,6 @@ jobs:
       - name: Restore Rust cache
         if: steps.preflight.outputs.should-run == 'true'
         uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: ./src-tauri -> target
 
       - name: Check DeepSeek credentials
         if: steps.preflight.outputs.should-run == 'true'
@@ -135,58 +120,27 @@ jobs:
             exit 1
           fi
 
-          frontend=false
-          rust=false
-          tauri_build=false
           while IFS= read -r file; do
             case "${file}" in
               .github/workflows/* | .github/codex/*)
                 echo "Codex changed protected automation file: ${file}" >&2
                 exit 1
                 ;;
-              src-tauri/*)
-                rust=true
-                ;;
-              *)
-                frontend=true
-                ;;
-            esac
-
-            case "${file}" in
-              src-tauri/Cargo.toml | src-tauri/Cargo.lock | src-tauri/tauri.conf.json | \
-                src-tauri/build.rs | src-tauri/capabilities/* | src-tauri/permissions/* | \
-                src-tauri/src/platform/*)
-                tauri_build=true
-                ;;
             esac
           done <<< "${changed_files}"
 
-          git diff --check
+          git diff HEAD --check
           printf '%s\n' "${changed_files}"
           echo "has-changes=true" >> "${GITHUB_OUTPUT}"
-          echo "frontend=${frontend}" >> "${GITHUB_OUTPUT}"
-          echo "rust=${rust}" >> "${GITHUB_OUTPUT}"
-          echo "tauri-build=${tauri_build}" >> "${GITHUB_OUTPUT}"
 
-      - name: Validate frontend cleanup
-        if: steps.changes.outputs.frontend == 'true'
+      - name: Validate native desktop
+        if: steps.changes.outputs.has-changes == 'true'
         run: |
-          pnpm typecheck
-          pnpm check
-          pnpm test
-          pnpm build
-
-      - name: Validate Rust cleanup
-        if: steps.changes.outputs.rust == 'true'
-        run: |
-          cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check
-          cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --all-features -- -D warnings
-          cargo test --manifest-path src-tauri/Cargo.toml --all-features
-          cargo check --manifest-path src-tauri/Cargo.toml --all-targets --all-features
-
-      - name: Validate Tauri build
-        if: steps.changes.outputs.tauri-build == 'true'
-        run: pnpm tauri build --no-bundle
+          cargo fmt --all -- --check
+          cargo clippy --locked --all-targets --all-features -- -D warnings
+          cargo test --locked --all-features
+          cargo check --locked --all-targets --all-features
+          cargo build --locked --bin Theoria
 
       - name: Commit and open draft pull request
         if: steps.changes.outputs.has-changes == 'true'
@@ -223,7 +177,7 @@ jobs:
             echo
             echo "## Validation"
             echo
-            echo "Applicable frontend, Rust, and Tauri checks completed successfully before this PR was opened."
+            echo "Rust formatting, Clippy, tests, target checks, and the native desktop build passed before this PR was opened."
             echo
             echo "## Risk review"
             echo

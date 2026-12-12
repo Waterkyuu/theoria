@@ -42,7 +42,7 @@ Look for patterns such as:
 - Follow all applicable `AGENTS.md`, `CONTRIBUTING.md`, and repository-specific conventions.
 - Confirm that relevant behavior is covered by tests before modifying code. Add a focused
   regression test when necessary.
-- Run the repository's existing lint, type-checking, and relevant test commands.
+- Run the Rust checks in `src/AGENTS.md` from the repository root with `RUST_TEST_THREADS=2`.
 - If no high-confidence, low-risk improvement is available, leave the working tree unchanged.
 - Do not modify anything under `.github/workflows/` or `.github/codex/`.
 - Do not commit or push. The workflow handles those operations.
@@ -67,6 +67,6 @@ Include:
 - The specific problem identified.
 - Why it qualifies as duplication, excessive abstraction, or excessive defensive programming.
 - What changed and why the change preserves existing behavior.
-- The lint, type-checking, and test commands run, including their results.
+- The Rust validation commands run and their results.
 - Any remaining risks or decisions that require human review.
 - If no change was made, what was inspected and why no candidate met the confidence threshold.

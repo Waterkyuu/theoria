@@ -4,12 +4,11 @@ Audit this repository for genuinely unused or redundant tracked files, imports, 
 dependencies, tests, configuration, and assets. Make a change only when the evidence is strong
 and the cleanup preserves behavior.
 
-Follow every applicable `AGENTS.md` instruction. Treat a missing text reference as one signal, not
-proof. Confirm each removal with repository-wide search plus language-aware checks or dependency
-analysis. Account for dynamic imports, route discovery, Tauri commands and configuration,
-capabilities and permissions, build scripts, public exports, tests, generated or vendored files,
-platform-specific code, localization resources, and assets referenced through runtime paths. If
-usage is uncertain, leave the item unchanged.
+Follow `AGENTS.md` and `src/AGENTS.md`. Confirm each removal with repository-wide search and
+Rust-aware checks or dependency analysis. Account for NSH component registration, native window
+events, conditional compilation, feature flags, build scripts, public exports, tests, generated
+or vendored files, platform-specific code, localization resources, and assets loaded at runtime.
+If usage is uncertain, leave the item unchanged.
 
 Keep the run surgical:
 
