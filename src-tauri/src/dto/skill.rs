@@ -1,3 +1,4 @@
+pub(crate) use crate::domain::skill::EditorSkillFiles;
 use crate::domain::skill::Skill;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -99,18 +100,6 @@ impl From<Skill> for SkillResponse {
             updated_at_ms: skill.updated_at_ms,
         }
     }
-}
-
-/// Complete editable directory snapshot; opaque files stay on disk until explicitly removed.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct EditorSkillFiles {
-    /// UTF-8 text files keyed by relative path.
-    pub(crate) files: std::collections::BTreeMap<String, String>,
-    /// All relative directories, including empty directories.
-    pub(crate) directories: Vec<String>,
-    /// Destination-to-original paths for binary or oversized files retained without decoding.
-    pub(crate) retained_files: std::collections::BTreeMap<String, String>,
 }
 
 /// Replaces one managed Skill's contents while preserving its identity and mounts.

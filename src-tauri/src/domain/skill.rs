@@ -72,3 +72,15 @@ pub(crate) struct NewSkill {
     /// Creation and initial update time.
     pub(crate) created_at_ms: i64,
 }
+
+/// Complete editable directory snapshot; opaque files stay on disk until explicitly removed.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct EditorSkillFiles {
+    /// UTF-8 text files keyed by relative path.
+    pub(crate) files: std::collections::BTreeMap<String, String>,
+    /// All relative directories, including empty directories.
+    pub(crate) directories: Vec<String>,
+    /// Destination-to-original paths for binary or oversized files retained without decoding.
+    pub(crate) retained_files: std::collections::BTreeMap<String, String>,
+}

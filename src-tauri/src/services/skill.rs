@@ -1,5 +1,5 @@
+use crate::domain::skill::EditorSkillFiles;
 use crate::domain::skill::{NewSkill, Skill, SkillSourceType};
-use crate::dto::skill::EditorSkillFiles;
 use crate::error::AppError;
 use crate::repositories::skill::SkillRepository;
 use std::path::Path;
@@ -918,7 +918,7 @@ mod tests {
 
     #[test]
     fn removes_a_managed_skill_and_its_mounts_without_touching_the_import_source() {
-        tauri::async_runtime::block_on(async {
+        crate::RUNTIME.block_on(async {
             let sequence = RESOURCE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
             let root = std::env::temp_dir().join(format!(
                 "theoria-remove-skill-test-{}-{sequence}",
@@ -986,7 +986,7 @@ mod tests {
 
     #[test]
     fn creates_a_platform_skill_in_managed_storage() {
-        tauri::async_runtime::block_on(async {
+        crate::RUNTIME.block_on(async {
             let sequence = RESOURCE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
             let root = std::env::temp_dir().join(format!(
                 "theoria-platform-skill-test-{}-{sequence}",
@@ -1044,7 +1044,7 @@ mod tests {
 
     #[test]
     fn reopens_and_edits_a_skill_without_losing_files_or_identity() {
-        tauri::async_runtime::block_on(async {
+        crate::RUNTIME.block_on(async {
             let sequence = RESOURCE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
             let root = std::env::temp_dir()
                 .join(format!("theoria-reedit-{}-{sequence}", std::process::id()));
@@ -1169,7 +1169,7 @@ mod tests {
 
     #[test]
     fn saves_editor_files_with_exact_name_and_rejects_unsafe_paths() {
-        tauri::async_runtime::block_on(async {
+        crate::RUNTIME.block_on(async {
             let sequence = RESOURCE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
             let root = std::env::temp_dir()
                 .join(format!("theoria-editor-{}-{sequence}", std::process::id()));
@@ -1254,7 +1254,7 @@ mod tests {
 
     #[test]
     fn imports_a_skill_from_a_git_repository() {
-        tauri::async_runtime::block_on(async {
+        crate::RUNTIME.block_on(async {
             let sequence = RESOURCE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
             let root = std::env::temp_dir().join(format!(
                 "theoria-git-skill-test-{}-{sequence}",
@@ -1357,7 +1357,7 @@ mod tests {
 
     #[test]
     fn imports_every_skill_from_a_git_repository_skills_directory() {
-        tauri::async_runtime::block_on(async {
+        crate::RUNTIME.block_on(async {
             let sequence = RESOURCE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
             let root = std::env::temp_dir().join(format!(
                 "theoria-git-skill-collection-test-{}-{sequence}",
@@ -1474,7 +1474,7 @@ mod tests {
 
     #[test]
     fn imports_an_independent_copy_of_the_complete_skill_folder() {
-        tauri::async_runtime::block_on(async {
+        crate::RUNTIME.block_on(async {
             let sequence = RESOURCE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
             let root = std::env::temp_dir().join(format!(
                 "theoria-skill-service-test-{}-{sequence}",
