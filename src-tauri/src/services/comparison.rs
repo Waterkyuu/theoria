@@ -217,7 +217,7 @@ mod tests {
 
     #[test]
     fn rejects_duplicate_agents_before_writing_history() {
-        tauri::async_runtime::block_on(async {
+        crate::RUNTIME.block_on(async {
             let (service, database, path) = migrated_service().await;
             let duplicate = ComparisonResultRequest {
                 agent: AgentKindRequest::Codex,

@@ -662,7 +662,7 @@ mod tests {
 
     #[test]
     fn renames_and_pins_tasks_in_each_sidebar_scope() {
-        tauri::async_runtime::block_on(async {
+        crate::RUNTIME.block_on(async {
             let sequence = DATABASE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
             let path = std::env::temp_dir().join(format!(
                 "theoria-task-repository-test-{}-{sequence}.sqlite3",
@@ -738,7 +738,7 @@ mod tests {
 
     #[test]
     fn lists_benchmark_tasks_without_work_inputs_and_rejects_work_detail() {
-        tauri::async_runtime::block_on(async {
+        crate::RUNTIME.block_on(async {
             let database = connect_sqlite("sqlite::memory:")
                 .await
                 .expect("database should connect");
@@ -768,7 +768,7 @@ mod tests {
 
     #[test]
     fn saves_a_resumable_session_and_ordered_agent_turn() {
-        tauri::async_runtime::block_on(async {
+        crate::RUNTIME.block_on(async {
             let sequence = DATABASE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
             let path = std::env::temp_dir().join(format!(
                 "theoria-task-turn-repository-test-{}-{sequence}.sqlite3",

@@ -216,7 +216,7 @@ mod tests {
 
     #[test]
     fn saves_managed_skill_metadata() {
-        tauri::async_runtime::block_on(async {
+        crate::RUNTIME.block_on(async {
             let sequence = DATABASE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
             let path = std::env::temp_dir().join(format!(
                 "theoria-skill-repository-test-{}-{sequence}.sqlite3",
@@ -255,7 +255,7 @@ mod tests {
 
     #[test]
     fn mounts_and_unmounts_a_skill_by_workspace() {
-        tauri::async_runtime::block_on(async {
+        crate::RUNTIME.block_on(async {
             let sequence = DATABASE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
             let path = std::env::temp_dir().join(format!(
                 "theoria-skill-mount-test-{}-{sequence}.sqlite3",

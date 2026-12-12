@@ -142,7 +142,7 @@ mod tests {
 
     #[test]
     fn saves_and_lists_workspace_source_metadata() {
-        tauri::async_runtime::block_on(async {
+        crate::RUNTIME.block_on(async {
             let (repository, database, database_path) = migrated_repository().await;
             let source_path = std::env::temp_dir().join("theoria-external-fixture");
 
@@ -175,7 +175,7 @@ mod tests {
 
     #[test]
     fn pins_and_unpins_workspace_in_sidebar_order() {
-        tauri::async_runtime::block_on(async {
+        crate::RUNTIME.block_on(async {
             let (repository, database, database_path) = migrated_repository().await;
             let source_root = std::env::temp_dir().join("theoria-pin-order-fixture");
             let first = repository

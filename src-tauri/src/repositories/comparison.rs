@@ -399,7 +399,7 @@ mod tests {
 
     #[test]
     fn saves_and_reloads_every_result_in_one_comparison() {
-        tauri::async_runtime::block_on(async {
+        crate::RUNTIME.block_on(async {
             let (repository, database, path) = migrated_repository().await;
             let run_id = repository
                 .insert(&NewComparisonRun {
@@ -441,7 +441,7 @@ mod tests {
 
     #[test]
     fn paginates_history_with_a_stable_compound_cursor() {
-        tauri::async_runtime::block_on(async {
+        crate::RUNTIME.block_on(async {
             let (repository, database, path) = migrated_repository().await;
             for created_at_ms in [100, 200, 200] {
                 repository
@@ -477,7 +477,7 @@ mod tests {
 
     #[test]
     fn cursor_lookup_seeks_through_the_compound_history_index() {
-        tauri::async_runtime::block_on(async {
+        crate::RUNTIME.block_on(async {
             let (_repository, database, path) = migrated_repository().await;
             let plan = database
                 .query_all_raw(Statement::from_string(
