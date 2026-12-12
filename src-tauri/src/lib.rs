@@ -44,6 +44,7 @@ mod domain {
     pub(crate) mod agent_run;
     pub(crate) mod agent_status;
     pub(crate) mod benchmark;
+    pub(crate) mod benchmark_import;
     pub(crate) mod benchmark_task;
     pub(crate) mod comparison;
     pub(crate) mod skill;

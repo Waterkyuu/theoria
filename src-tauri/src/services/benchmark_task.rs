@@ -1656,7 +1656,7 @@ mod tests {
 
     #[test]
     fn preview_keeps_all_cases_and_permissions_without_creating_tasks() {
-        tauri::async_runtime::block_on(async {
+        crate::RUNTIME.block_on(async {
             let database = connect_sqlite("sqlite::memory:").await.expect("database");
             Migrator::up(&database, None).await.expect("schema");
             WorkspaceRepository::new(database.clone())
@@ -1754,13 +1754,16 @@ mod tests {
             assert_eq!(preview.configuration, configuration);
             assert_eq!(preview.benchmark.document.cases, document.cases);
             assert!(preview.issues.is_empty());
-            let response = serde_json::to_string(
-                &crate::dto::benchmark_task::BenchmarkTaskPreviewResponse::from(preview),
-            )
-            .expect("IPC preview");
-            assert!(response.contains("\"executionCount\":4"));
-            assert!(!response.contains("Return 42"));
-            assert!(!response.contains("fixture-input"));
+            #[cfg(feature = "legacy-tauri")]
+            {
+                let response = serde_json::to_string(
+                    &crate::dto::benchmark_task::BenchmarkTaskPreviewResponse::from(preview),
+                )
+                .expect("IPC preview");
+                assert!(response.contains("\"executionCount\":4"));
+                assert!(!response.contains("Return 42"));
+                assert!(!response.contains("fixture-input"));
+            }
             assert!(TaskRepository::new(database.clone())
                 .list(Some("workspace"))
                 .await
@@ -1833,7 +1836,7 @@ mod tests {
 
     #[test]
     fn start_atomically_creates_one_task_and_the_complete_execution_matrix() {
-        tauri::async_runtime::block_on(async {
+        crate::RUNTIME.block_on(async {
             let database = connect_sqlite("sqlite::memory:").await.expect("database");
             Migrator::up(&database, None).await.expect("schema");
             WorkspaceRepository::new(database.clone())
@@ -2009,7 +2012,7 @@ mod tests {
 
     #[test]
     fn executor_runs_matrix_cells_in_parallel_with_frozen_permissions() {
-        tauri::async_runtime::block_on(async {
+        crate::RUNTIME.block_on(async {
             let database = connect_sqlite("sqlite::memory:").await.expect("database");
             Migrator::up(&database, None).await.expect("schema");
             WorkspaceRepository::new(database.clone())
@@ -2097,7 +2100,7 @@ mod tests {
             let runner_release = release.clone();
             let worker = service.clone();
             let task_id = planned.task.id.clone();
-            let handle = tauri::async_runtime::spawn(async move {
+            let handle = tokio::spawn(async move {
                 worker
                     .execute_with(&task_id, move |request| {
                         let call =
@@ -2279,7 +2282,7 @@ mod tests {
 
     #[test]
     fn executor_failure_finalizes_the_persisted_task() {
-        tauri::async_runtime::block_on(async {
+        crate::RUNTIME.block_on(async {
             let database = connect_sqlite("sqlite::memory:").await.expect("database");
             Migrator::up(&database, None).await.expect("schema");
             WorkspaceRepository::new(database.clone())
@@ -2400,7 +2403,7 @@ mod tests {
 
     #[test]
     fn cancel_stops_the_active_execution_and_finishes_the_remaining_matrix() {
-        tauri::async_runtime::block_on(async {
+        crate::RUNTIME.block_on(async {
             let database = connect_sqlite("sqlite::memory:").await.expect("database");
             Migrator::up(&database, None).await.expect("schema");
             WorkspaceRepository::new(database.clone())
@@ -2484,7 +2487,7 @@ mod tests {
             let task_id = planned.task.id.clone();
             let worker = service.clone();
             let (started_sender, started_receiver) = std::sync::mpsc::channel();
-            let handle = tauri::async_runtime::spawn(async move {
+            let handle = tokio::spawn(async move {
                 worker
                     .execute_with(&task_id, move |request| {
                         started_sender.send(()).expect("announce active execution");

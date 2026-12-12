@@ -5,7 +5,9 @@ use crate::domain::benchmark::{
     BenchmarkImportPreviewCase, BenchmarkMount, BenchmarkSummary, BenchmarkTag,
     BenchmarkValidationIssue,
 };
-use crate::dto::benchmark::{BenchmarkImportCheck, BenchmarkImportFile, BenchmarkImportTemplate};
+use crate::domain::benchmark_import::{
+    BenchmarkImportCheck, BenchmarkImportFile, BenchmarkImportTemplate,
+};
 use crate::error::AppError;
 use crate::repositories::benchmark::BenchmarkRepository;
 use std::io::ErrorKind;
@@ -331,6 +333,7 @@ impl BenchmarkService {
     }
 
     /// Resolves only a regular managed asset for an explicit external preview action.
+    #[cfg(feature = "legacy-tauri")]
     pub(crate) async fn external_preview_asset_path(
         &self,
         asset_id: &str,
@@ -898,7 +901,7 @@ mod tests {
 
     #[test]
     fn managed_file_cleanup_attempts_every_path_after_a_failure() {
-        tauri::async_runtime::block_on(async {
+        crate::RUNTIME.block_on(async {
             let root = std::env::temp_dir().join(format!(
                 "theoria-benchmark-cleanup-{}-{}",
                 std::process::id(),
@@ -944,7 +947,7 @@ mod tests {
 
     #[test]
     fn incomplete_draft_is_saved_but_cannot_be_published() {
-        tauri::async_runtime::block_on(async {
+        crate::RUNTIME.block_on(async {
             let database = connect_sqlite("sqlite::memory:")
                 .await
                 .expect("database should open");
@@ -1000,7 +1003,7 @@ mod tests {
 
     #[test]
     fn editing_a_benchmark_reopens_its_existing_draft() {
-        tauri::async_runtime::block_on(async {
+        crate::RUNTIME.block_on(async {
             let database = connect_sqlite("sqlite::memory:")
                 .await
                 .expect("database should open");
@@ -1064,7 +1067,7 @@ mod tests {
 
     #[test]
     fn publication_reports_the_exact_invalid_python_check() {
-        tauri::async_runtime::block_on(async {
+        crate::RUNTIME.block_on(async {
             let database = connect_sqlite("sqlite::memory:")
                 .await
                 .expect("database should open");
@@ -1134,7 +1137,7 @@ mod tests {
     }
     #[test]
     fn publishes_complete_cases_and_mounts_one_fixed_version() {
-        tauri::async_runtime::block_on(async {
+        crate::RUNTIME.block_on(async {
             let database = connect_sqlite("sqlite::memory:")
                 .await
                 .expect("database should open");
@@ -1359,7 +1362,7 @@ mod tests {
 
     #[test]
     fn imports_a_theoria_folder_and_copies_every_referenced_asset() {
-        tauri::async_runtime::block_on(async {
+        crate::RUNTIME.block_on(async {
             let database = connect_sqlite("sqlite::memory:")
                 .await
                 .expect("database should open");
