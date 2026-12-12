@@ -15,7 +15,6 @@ name = "agent_gauge_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [features]
-default = ["legacy-tauri"]
 legacy-tauri = [
 	"dep:tauri",
 	"dep:tauri-build",
