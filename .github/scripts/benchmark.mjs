@@ -89,7 +89,7 @@ const collectFrontendSizes = (directory, metrics) => {
 /** Exclude downloads and give each Rust revision an empty compilation directory. */
 const measure = (kind, root) => {
 	const target = mkdtempSync(join(tmpdir(), "theoria-benchmark-"));
-	const env = { HUSKY: "0", CARGO_TARGET_DIR: target };
+	const env = { CARGO_TARGET_DIR: target };
 	try {
 		let binaryName;
 		if (kind === "frontend") {
