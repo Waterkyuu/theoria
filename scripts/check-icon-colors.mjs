@@ -82,7 +82,7 @@ const collectSourceFiles = (directory) =>
 		return [".jsx", ".tsx"].includes(extname(entry.name)) ? [path] : [];
 	});
 
-/** Resolves either the staged JSX files used by Husky or every JSX source file. */
+/** Resolves either the staged JSX files used by prek or every JSX source file. */
 const resolveFiles = (stagedOnly) => {
 	if (!stagedOnly) return collectSourceFiles(join(PROJECT_ROOT, "src"));
 	const output = execFileSync(
