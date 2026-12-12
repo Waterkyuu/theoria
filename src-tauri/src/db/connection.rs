@@ -76,7 +76,7 @@ mod tests {
 
     #[test]
     fn configures_every_sqlite_connection_for_concurrent_reads_and_safe_writes() {
-        tauri::async_runtime::block_on(async {
+        crate::RUNTIME.block_on(async {
             let (path, url) = temporary_database_url();
             let database = connect_sqlite(&url).await.expect("database should connect");
 
@@ -111,7 +111,7 @@ mod tests {
 
     #[test]
     fn persists_the_database_at_the_requested_path() {
-        tauri::async_runtime::block_on(async {
+        crate::RUNTIME.block_on(async {
             let (path, _) = temporary_database_url();
             let database = connect_sqlite_path(&path)
                 .await

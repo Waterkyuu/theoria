@@ -469,7 +469,7 @@ mod tests {
 
     #[test]
     fn upgrades_existing_results_to_independent_trials_and_agent_profiles() {
-        tauri::async_runtime::block_on(async {
+        crate::RUNTIME.block_on(async {
             let database = connect_sqlite("sqlite::memory:").await.expect("database");
             Migrator::up(&database, Some(11))
                 .await
@@ -517,7 +517,7 @@ mod tests {
 
     #[test]
     fn creates_only_user_defined_benchmark_tags() {
-        tauri::async_runtime::block_on(async {
+        crate::RUNTIME.block_on(async {
             let (path, url) = temporary_database_url();
             let database = connect_sqlite(&url).await.expect("database should connect");
             Migrator::up(&database, None)
@@ -544,7 +544,7 @@ mod tests {
 
     #[test]
     fn adds_pinned_ordering_to_workspace_benchmarks() {
-        tauri::async_runtime::block_on(async {
+        crate::RUNTIME.block_on(async {
             let (path, url) = temporary_database_url();
             let database = connect_sqlite(&url).await.expect("database should connect");
             Migrator::up(&database, None)
@@ -572,7 +572,7 @@ mod tests {
 
     #[test]
     fn upgrades_the_legacy_benchmark_tag_schema_without_a_fallback() {
-        tauri::async_runtime::block_on(async {
+        crate::RUNTIME.block_on(async {
             let (path, url) = temporary_database_url();
             let database = connect_sqlite(&url).await.expect("database should connect");
             Migrator::up(&database, Some(7))
@@ -633,7 +633,7 @@ mod tests {
 
     #[test]
     fn separates_work_inputs_from_benchmark_task_identity() {
-        tauri::async_runtime::block_on(async {
+        crate::RUNTIME.block_on(async {
             let (path, url) = temporary_database_url();
             let database = connect_sqlite(&url).await.expect("database should connect");
             Migrator::up(&database, None)
@@ -661,7 +661,7 @@ mod tests {
 
     #[test]
     fn benchmark_matrix_rejects_cross_task_executions_and_preserves_versions() {
-        tauri::async_runtime::block_on(async {
+        crate::RUNTIME.block_on(async {
             let (path, url) = temporary_database_url();
             let database = connect_sqlite(&url).await.expect("database should connect");
             Migrator::up(&database, None)
@@ -712,7 +712,7 @@ mod tests {
 
     #[test]
     fn deleting_a_benchmark_task_cascades_its_matrix_and_preserves_reruns() {
-        tauri::async_runtime::block_on(async {
+        crate::RUNTIME.block_on(async {
             let (path, url) = temporary_database_url();
             let database = connect_sqlite(&url).await.expect("database should connect");
             Migrator::up(&database, None)
@@ -781,7 +781,7 @@ mod tests {
 
     #[test]
     fn creates_history_tables_and_cursor_index() {
-        tauri::async_runtime::block_on(async {
+        crate::RUNTIME.block_on(async {
             let (path, url) = temporary_database_url();
             let database = connect_sqlite(&url).await.expect("database should connect");
 
@@ -820,7 +820,7 @@ mod tests {
 
     #[test]
     fn accepts_opencode_results_after_all_migrations() {
-        tauri::async_runtime::block_on(async {
+        crate::RUNTIME.block_on(async {
             let (path, url) = temporary_database_url();
             let database = connect_sqlite(&url).await.expect("database should connect");
             Migrator::up(&database, None)
@@ -848,7 +848,7 @@ mod tests {
 
     #[test]
     fn creates_workspace_skill_and_task_execution_tables() {
-        tauri::async_runtime::block_on(async {
+        crate::RUNTIME.block_on(async {
             let (path, url) = temporary_database_url();
             let database = connect_sqlite(&url).await.expect("database should connect");
             Migrator::up(&database, None)
