@@ -1,49 +1,64 @@
-# Rust Core Rules
+# Rust core rules
 
-Read this file before changing Rust source under `src-tauri/`.
+Read this file before changing Rust source under `src/`.
 
 ## Architecture
 
-- Keep `main.rs` limited to starting the library entrypoint.
-- Keep `lib.rs` as the composition root for state, plugins, commands, and lifecycle hooks.
-- Keep Tauri types at IPC and composition boundaries. Domain and service modules must remain
-  testable without a webview or application runtime.
+- Keep the entrypoint small. Compose native views in `src/desktop/` and pass typed values to
+  services. Keep NSH element handles, signals, and lifecycle owners on the engine thread.
+- Keep business rules in the domain or owning service. Put integration and persistence logic at
+  their respective boundaries. Extract shared code when it represents meaningful reuse or isolates
+  complex behavior.
 
-## Naming and Visibility
+## Naming and visibility
 
-- Follow standard Rust naming and use the narrowest visibility: private, then `pub(crate)`, then
-  `pub` only at real crate or command boundaries.
-- Use concrete business names. Do not use `resolve` or `normalized` in function or variable names;
-  prefer precise verbs or state names such as `find`, `parse`, `load`, `map`, or `validate`.
+- Follow standard Rust naming. Prefer private visibility, then `pub(super)` or `pub(crate)`.
+  Reserve `pub` for actual public APIs.
+- Use concrete business names. Avoid `resolve` and `normalized` in function and variable names.
+  Prefer precise verbs such as `find`, `parse`, `load`, `map`, or `validate`.
 - Avoid wildcard imports outside explicit preludes and clearly scoped test modules.
-- Put behavior on its owning domain type or service instead of a generic `utils` function.
 
-## Ownership and Types
+## Ownership and types
 
 - Model valid states with enums, newtypes, and validated constructors.
-- Borrow at synchronous internal boundaries when ownership is unnecessary. Async Tauri commands
-  should own inputs such as `String` and `PathBuf`.
-- Reconsider ownership before cloning. Clone only for deliberate snapshots or task boundaries.
-- Use `Path` and `PathBuf`; never construct paths by concatenating separators.
-- Prefer standard conversion traits over ad hoc conversion methods.
-- Derive useful traits on public and IPC types where semantically correct.
-- Use explicit DTOs instead of `serde_json::Value`, except at genuinely dynamic adapter boundaries.
-- Do not use `unsafe`. If a platform API requires it, isolate it under `platform`, document every
+- Borrow at synchronous boundaries when ownership is unnecessary. Move owned inputs such as
+  `String` and `PathBuf` into background jobs.
+- Clone only for deliberate snapshots or task boundaries. Use `Arc` for genuine shared ownership.
+- Build paths with `Path` and `PathBuf`. Prefer standard conversion traits and derive traits where
+  their semantics fit.
+- Prefer typed records. Use `serde_json::Value` only for genuinely dynamic external data.
+- Avoid `unsafe`. If a platform API requires it, isolate it in `src/platform/`, document every
   safety invariant, and test the safe wrapper.
 
-## Functions and Documentation
+## Native state and concurrency
 
-- Keep functions focused, prefer pure transformations, use early returns, and avoid boolean
-  parameters when an enum communicates intent better.
-- Do not extract short, single-use operations without reusable meaning.
-- Comments explain decisions and invariants, not syntax.
-- Every named or tuple `struct` field requires a field-level `///` comment, including private and
-  test-only structs. Add rustdoc to public or reusable APIs and non-obvious command contracts.
+- Use view-owned signals for transient state and share state only across the surfaces that need it.
+  Scope callbacks to the owning view. Prevent late results from overwriting a newer selection.
+- Keep asynchronous service work on Tokio. Use blocking workers for synchronous filesystem scans,
+  process probes, and CPU-heavy work. Return results to the engine thread before updating signals.
+- Document the owner and synchronization strategy for shared mutable state. Keep synchronous
+  critical sections short and release lock guards before awaiting.
+- Give each task an owner, an observable failure path, and a shutdown strategy. Distinguish
+  closing a view from cancelling the underlying agent execution.
+- Bound channels, batches, and buffers. Apply timeouts to external work and retry only transient
+  failures, with bounded backoff and jitter.
 
-## Readability
+## Errors
 
-- When only one pattern matters, use `if let` instead of `match` with an empty fallback arm.
-- When an iteration needs the collection index, use `.iter().enumerate()` instead of an index range
-  or manual counter.
-- Inside an `impl`, use `Self` in return types, constructors, and struct expressions unless the
-  concrete type name is needed for clarity or disambiguation.
+- Preserve error sources in typed results. Map failures to stable, localized messages at the
+  presentation boundary. Keep system errors, SQL, paths, prompts, credentials, and stack traces
+  out of user-facing errors.
+- Avoid `unwrap()` and `expect()` in runtime paths. A startup-only `expect()` must identify the
+  failed invariant that prevents startup.
+- Handle or propagate errors. Document why an ignored delivery failure is safe when the receiving
+  view or worker has already shut down.
+
+## Functions and documentation
+
+- Keep functions focused, prefer pure transformations and early returns, and use enums when a
+  boolean parameter would obscure intent.
+- Keep short, single-use expressions inline. Explain decisions and invariants in comments.
+- Document every named or tuple `struct` field with `///`, including private and test-only fields.
+  Add rustdoc to public or reusable APIs and non-obvious contracts.
+- Use `if let` for a single relevant pattern, `.iter().enumerate()` when an index is needed, and
+  `Self` inside an `impl` unless the concrete type improves clarity.
