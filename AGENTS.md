@@ -1,7 +1,6 @@
 # Theoria Agent Coding Guidance
 
-TSX & TS: src/AGENTS.md
-Rust: src-tauri/AGENTS.md
+Follow [the Rust desktop guidance](src/AGENTS.md) for the native application.
 
 ## Core shared coding rules
 
