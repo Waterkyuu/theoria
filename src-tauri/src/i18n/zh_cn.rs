@@ -31,8 +31,11 @@ pub(super) fn message(key: ErrorMessageKey) -> &'static str {
         ErrorMessageKey::WorkBuddyTaskFailed => "WorkBuddy 未能完成任务",
         ErrorMessageKey::WorkBuddyTimedOut => "等待 WorkBuddy 完成任务超时",
         ErrorMessageKey::InvalidQuery => "任务内容不能为空且不能超过 16000 个字符",
+        #[cfg(feature = "legacy-tauri")]
         ErrorMessageKey::InvalidComparison => "对比记录包含无效或重复的数据",
+        #[cfg(feature = "legacy-tauri")]
         ErrorMessageKey::ComparisonDatabaseFailed => "无法访问本地历史对比数据库",
+        #[cfg(feature = "legacy-tauri")]
         ErrorMessageKey::ComparisonNotFound => "未找到对应的历史对比记录",
         ErrorMessageKey::InvalidWorkspace => "工作区名称或来源目录无效",
         ErrorMessageKey::WorkspaceDatabaseFailed => "无法访问本地工作区数据库",

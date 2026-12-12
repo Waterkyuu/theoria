@@ -47,10 +47,13 @@ pub(super) fn message(key: ErrorMessageKey) -> &'static str {
         ErrorMessageKey::InvalidQuery => {
             "The task must not be empty or longer than 16,000 characters"
         }
+        #[cfg(feature = "legacy-tauri")]
         ErrorMessageKey::InvalidComparison => "The comparison contains invalid or duplicate data",
+        #[cfg(feature = "legacy-tauri")]
         ErrorMessageKey::ComparisonDatabaseFailed => {
             "The local comparison history database could not be accessed"
         }
+        #[cfg(feature = "legacy-tauri")]
         ErrorMessageKey::ComparisonNotFound => {
             "The requested comparison history record was not found"
         }

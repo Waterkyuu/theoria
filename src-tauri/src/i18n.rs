@@ -36,8 +36,11 @@ pub(crate) enum ErrorMessageKey {
     WorkBuddyTaskFailed,
     WorkBuddyTimedOut,
     InvalidQuery,
+    #[cfg(feature = "legacy-tauri")]
     InvalidComparison,
+    #[cfg(feature = "legacy-tauri")]
     ComparisonDatabaseFailed,
+    #[cfg(feature = "legacy-tauri")]
     ComparisonNotFound,
     InvalidWorkspace,
     WorkspaceDatabaseFailed,

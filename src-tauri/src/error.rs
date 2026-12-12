@@ -33,8 +33,11 @@ pub(crate) enum AppError {
     WorkBuddyTaskFailed,
     WorkBuddyTimedOut,
     InvalidQuery,
+    #[cfg(feature = "legacy-tauri")]
     InvalidComparison,
+    #[cfg(feature = "legacy-tauri")]
     ComparisonDatabaseFailed,
+    #[cfg(feature = "legacy-tauri")]
     ComparisonNotFound,
     InvalidWorkspace,
     WorkspaceDatabaseFailed,
@@ -225,16 +228,19 @@ impl IpcError {
                 None,
             ),
             AppError::InvalidQuery => ("INVALID_QUERY", ErrorMessageKey::InvalidQuery, None),
+            #[cfg(feature = "legacy-tauri")]
             AppError::InvalidComparison => (
                 "INVALID_COMPARISON",
                 ErrorMessageKey::InvalidComparison,
                 None,
             ),
+            #[cfg(feature = "legacy-tauri")]
             AppError::ComparisonDatabaseFailed => (
                 "COMPARISON_DATABASE_FAILED",
                 ErrorMessageKey::ComparisonDatabaseFailed,
                 None,
             ),
+            #[cfg(feature = "legacy-tauri")]
             AppError::ComparisonNotFound => (
                 "COMPARISON_NOT_FOUND",
                 ErrorMessageKey::ComparisonNotFound,

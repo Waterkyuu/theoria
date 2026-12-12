@@ -1,10 +1,16 @@
-use crate::adapters::agent::{AgentAdapter, AgentStatusAdapter};
+#[cfg(any(test, feature = "legacy-tauri"))]
+use crate::adapters::agent::AgentAdapter;
+use crate::adapters::agent::AgentStatusAdapter;
+#[cfg(any(test, feature = "legacy-tauri"))]
 use crate::domain::agent_run::AgentRunOutput;
 use crate::domain::agent_status::{AgentInitStatus, AgentLoginStatus, AgentRuntimeConfig};
 use crate::error::AppError;
+#[cfg(any(test, feature = "legacy-tauri"))]
 use std::path::Path;
+#[cfg(any(test, feature = "legacy-tauri"))]
 use std::sync::atomic::{AtomicU64, Ordering};
 
+#[cfg(any(test, feature = "legacy-tauri"))]
 static LEGACY_EXECUTION_SEQUENCE: AtomicU64 = AtomicU64::new(1);
 
 /// Checks only installation and authentication so periodic polling never loads model settings.
@@ -36,6 +42,7 @@ pub(crate) fn check_agent_init_status(
 }
 
 /// Runs one local agent task after enforcing the bounded query contract.
+#[cfg(any(test, feature = "legacy-tauri"))]
 pub(crate) fn run_agent_task(
     adapter: &impl AgentAdapter,
     query: &str,
@@ -59,6 +66,7 @@ pub(crate) fn run_agent_task(
 }
 
 /// Runs one bounded task only inside its prepared isolated Execution directory.
+#[cfg(any(test, feature = "legacy-tauri"))]
 pub(crate) fn run_agent_task_in(
     adapter: &impl AgentAdapter,
     query: &str,
@@ -73,7 +81,8 @@ pub(crate) fn run_agent_task_in(
 #[cfg(test)]
 mod tests {
     use super::{check_agent_init_status, check_agent_login, run_agent_task};
-    use crate::adapters::agent::{AgentAdapter, AgentStatusAdapter};
+    use crate::adapters::agent::AgentAdapter;
+    use crate::adapters::agent::AgentStatusAdapter;
     use crate::domain::agent_run::AgentRunOutput;
     use crate::domain::agent_status::{AgentLoginStatus, AgentRuntimeConfig};
     use crate::error::AppError;

@@ -47,6 +47,7 @@ pub(crate) trait AgentStatusAdapter {
 /// Normalized execution boundary shared by every locally monitored agent product.
 pub(crate) trait AgentAdapter {
     /// Runs one task in the exact isolated Execution directory supplied by Task preparation.
+    #[cfg(any(test, feature = "legacy-tauri"))]
     fn run_task_in(
         &self,
         query: &str,
