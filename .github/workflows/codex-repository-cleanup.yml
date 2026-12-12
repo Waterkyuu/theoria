@@ -19,8 +19,6 @@ jobs:
     name: Audit repository
     runs-on: macos-latest
     timeout-minutes: 90
-    env:
-      HUSKY: 0
     steps:
       - name: Check cadence and existing pull requests
         id: preflight

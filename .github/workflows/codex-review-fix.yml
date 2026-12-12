@@ -24,8 +24,6 @@ jobs:
       startsWith(github.event.review.user.login, 'chatgpt-codex-connector')
     runs-on: macos-latest
     timeout-minutes: 90
-    env:
-      HUSKY: 0
     steps:
       - name: Checkout pull request head
         uses: actions/checkout@v7

@@ -19,8 +19,6 @@ jobs:
     name: Check Gravity icon colors
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    env:
-      HUSKY: 0
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7

@@ -19,8 +19,6 @@ jobs:
     name: Refactor one maintainability issue
     runs-on: macos-latest
     timeout-minutes: 90
-    env:
-      HUSKY: 0
     steps:
       - name: Check existing pull requests
         id: preflight
