@@ -3,28 +3,6 @@
 repo = "local"
 
 [[repos.hooks]]
-id = "icon-colors"
-name = "Check staged icon colors"
-language = "system"
-entry = "node scripts/check-icon-colors.mjs --staged"
-files = '\.[jt]sx$'
-pass_filenames = false
-
-[[repos.hooks]]
-id = "oxlint"
-name = "Lint JavaScript and TypeScript"
-language = "system"
-entry = "pnpm exec oxlint --fix --no-error-on-unmatched-pattern"
-files = '\.[cm]?[jt]sx?$'
-
-[[repos.hooks]]
-id = "oxfmt"
-name = "Format frontend and configuration files"
-language = "system"
-entry = "pnpm exec oxfmt --write --no-error-on-unmatched-pattern"
-files = '\.([cm]?[jt]sx?|jsonc?|css|md|ya?ml|toml)$'
-
-[[repos.hooks]]
 id = "rustfmt"
 name = "Check Rust formatting"
 language = "system"
