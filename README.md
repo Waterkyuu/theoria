@@ -25,21 +25,23 @@
 
 ## Run the native desktop
 
-The default Cargo target uses Rust and [Native Shell](https://github.com/longbridge/nsh).
+Theoria uses Rust and [Native Shell](https://github.com/longbridge/nsh).
 Install Rust 1.97 or newer and the native development tools for your platform.
 Linux builds need GTK 4.14 or newer (`libgtk-4-dev` on Ubuntu 24.04).
 
+Run these commands from the repository root.
+
 ```sh
-cargo run --manifest-path src-tauri/Cargo.toml
+cargo run --locked
+cargo test --locked
+cargo build --release --locked
 ```
 
-The native app uses the existing Theoria SQLite database. Close the previous client
-before switching. For visual comparisons, `pnpm tauri dev` starts the earlier
-React and Tailwind client with the `legacy-tauri` feature.
+The release executable is `target/release/Theoria` (`Theoria.exe` on Windows).
+The application continues to use the existing Theoria SQLite database and migrations.
 
-Install [prek](https://github.com/j178/prek) and run `prek install --allow-missing-config`
-once per checkout. The hooks use Cargo for Rust and the repository's pnpm tools for
-frontend and configuration changes.
+Install [prek](https://github.com/j178/prek) and run `prek install` once per checkout.
+Run `prek run --all-files` to check formatting, Clippy and the locked Cargo dependencies.
 
 ## Product Preview
 
