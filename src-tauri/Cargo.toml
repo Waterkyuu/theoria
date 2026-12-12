@@ -1,8 +1,8 @@
 [package]
 name = "Theoria"
 version = "0.1.0"
-description = "A Tauri App"
-authors = ["you"]
+description = "Theoria native desktop workspace"
+rust-version = "1.97"
 edition = "2021"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
@@ -14,12 +14,25 @@ edition = "2021"
 name = "agent_gauge_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+[features]
+default = ["legacy-tauri"]
+legacy-tauri = [
+	"dep:tauri",
+	"dep:tauri-build",
+	"dep:tauri-plugin-opener",
+	"dep:tauri-plugin-dialog",
+]
+
 [build-dependencies]
-tauri-build = { version = "2", features = [] }
+tauri-build = { version = "2", optional = true }
 
 [dependencies]
-tauri = { version = "2", features = [] }
-tauri-plugin-opener = "2"
+nsh-core = "=0.9.0"
+nsh-base = { version = "=0.9.0", default-features = false }
+nsh-icon = "0.2.4"
+nsh-icon-lucide = "0.2.4"
+tauri = { version = "2", optional = true }
+tauri-plugin-opener = { version = "2", optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 chrono = { version = "0.4", default-features = false, features = ["std"] }
@@ -44,10 +57,11 @@ sea-orm-migration = { version = "2.0.2", default-features = false, features = [
 	"runtime-tokio",
 	"sqlx-sqlite",
 ] }
-tokio = { version = "1", features = ["fs", "sync"] }
-tauri-plugin-dialog = "2"
+tokio = { version = "1", features = ["fs", "sync", "rt-multi-thread"] }
+tauri-plugin-dialog = { version = "2", optional = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+nsh-platform-macos = { version = "=0.9.0", default-features = false }
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = [
 	"std",
@@ -59,3 +73,14 @@ objc2-foundation = { version = "0.3", default-features = false, features = [
 	"NSString",
 	"NSURL",
 ] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+nsh-platform-linux = { version = "=0.9.0", default-features = false }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+nsh-platform-windows = { version = "=0.9.0", default-features = false }
+
+[dev-dependencies]
+nsh-engine = { version = "=0.9.0", default-features = false }
+nsh-testing = { version = "=0.9.0", default-features = false }
+tempfile = "3"
