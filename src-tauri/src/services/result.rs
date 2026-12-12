@@ -348,7 +348,7 @@ mod tests {
 
     #[test]
     fn compares_each_execution_to_the_same_baseline() {
-        tauri::async_runtime::block_on(async {
+        crate::RUNTIME.block_on(async {
             let sequence = RESOURCE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
             let root = std::env::temp_dir().join(format!(
                 "theoria-result-test-{}-{sequence}",

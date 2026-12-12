@@ -193,7 +193,7 @@ mod tests {
 
     #[test]
     fn registers_external_workspace_without_modifying_source_files() {
-        tauri::async_runtime::block_on(async {
+        crate::RUNTIME.block_on(async {
             let (service, database, root, external) = workspace_fixture().await;
 
             let workspace = service
@@ -217,7 +217,7 @@ mod tests {
 
     #[test]
     fn rejects_invalid_workspace_names_and_missing_sources() {
-        tauri::async_runtime::block_on(async {
+        crate::RUNTIME.block_on(async {
             let (service, database, root, external) = workspace_fixture().await;
 
             assert_eq!(
@@ -238,7 +238,7 @@ mod tests {
 
     #[test]
     fn creates_managed_workspace_inside_application_storage() {
-        tauri::async_runtime::block_on(async {
+        crate::RUNTIME.block_on(async {
             let (service, database, root, _) = workspace_fixture().await;
 
             let workspace = service

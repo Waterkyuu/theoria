@@ -479,7 +479,7 @@ mod tests {
 
     #[test]
     fn freezes_source_first_skills_into_independent_agent_workspaces() {
-        tauri::async_runtime::block_on(async {
+        crate::RUNTIME.block_on(async {
             let sequence = RESOURCE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
             let root = std::env::temp_dir().join(format!(
                 "theoria-snapshot-test-{}-{sequence}",
@@ -578,7 +578,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn rejects_a_link_that_escapes_the_workspace_source() {
-        tauri::async_runtime::block_on(async {
+        crate::RUNTIME.block_on(async {
             let sequence = RESOURCE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
             let root = std::env::temp_dir().join(format!(
                 "theoria-dangerous-link-test-{}-{sequence}",
@@ -617,7 +617,7 @@ mod tests {
 
     #[test]
     fn replaces_an_external_gitdir_file_with_isolated_metadata() {
-        tauri::async_runtime::block_on(async {
+        crate::RUNTIME.block_on(async {
             let sequence = RESOURCE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
             let root = std::env::temp_dir().join(format!(
                 "theoria-git-metadata-test-{}-{sequence}",

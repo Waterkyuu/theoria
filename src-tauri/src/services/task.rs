@@ -199,6 +199,7 @@ impl TaskService {
     }
 
     /// Loads the common Task header used to choose the type-specific detail endpoint.
+    #[cfg(feature = "legacy-tauri")]
     pub(crate) async fn header(&self, task_id: &str) -> Result<Task, AppError> {
         self.repository
             .header(task_id)
@@ -343,7 +344,7 @@ mod tests {
 
     #[test]
     fn creates_locked_tasks_from_fresh_workspace_snapshots() {
-        tauri::async_runtime::block_on(async {
+        crate::RUNTIME.block_on(async {
             let sequence = RESOURCE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
             let root = std::env::temp_dir().join(format!(
                 "theoria-task-service-test-{}-{sequence}",
@@ -483,7 +484,7 @@ mod tests {
 
     #[test]
     fn freezes_normal_task_skills_against_later_library_changes() {
-        tauri::async_runtime::block_on(async {
+        crate::RUNTIME.block_on(async {
             let sequence = RESOURCE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
             let root = std::env::temp_dir().join(format!(
                 "theoria-normal-task-skill-lock-test-{}-{sequence}",

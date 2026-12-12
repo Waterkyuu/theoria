@@ -235,7 +235,7 @@ mod tests {
 
     #[test]
     fn removes_task_files_before_cascading_database_records() {
-        tauri::async_runtime::block_on(async {
+        crate::RUNTIME.block_on(async {
             let sequence = RESOURCE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
             let root = std::env::temp_dir().join(format!(
                 "theoria-task-cleanup-test-{}-{sequence}",
@@ -315,7 +315,7 @@ mod tests {
 
     #[test]
     fn removes_external_workspace_mounts_without_touching_user_files() {
-        tauri::async_runtime::block_on(async {
+        crate::RUNTIME.block_on(async {
             let sequence = RESOURCE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
             let root = std::env::temp_dir().join(format!(
                 "theoria-workspace-cleanup-test-{}-{sequence}",
@@ -426,7 +426,7 @@ mod tests {
 
     #[test]
     fn retains_managed_workspace_and_mounts_when_template_cleanup_is_unsafe() {
-        tauri::async_runtime::block_on(async {
+        crate::RUNTIME.block_on(async {
             let sequence = RESOURCE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
             let root = std::env::temp_dir().join(format!(
                 "theoria-workspace-retry-test-{}-{sequence}",
@@ -512,7 +512,7 @@ mod tests {
 
     #[test]
     fn retries_workspace_cleanup_after_completed_tasks_and_a_filesystem_failure() {
-        tauri::async_runtime::block_on(async {
+        crate::RUNTIME.block_on(async {
             let sequence = RESOURCE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
             let root = std::env::temp_dir().join(format!(
                 "theoria-workspace-partial-retry-test-{}-{sequence}",
@@ -637,7 +637,7 @@ mod tests {
 
     #[test]
     fn removes_completed_benchmark_history_and_owned_files() {
-        tauri::async_runtime::block_on(async {
+        crate::RUNTIME.block_on(async {
             let sequence = RESOURCE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
             let root = std::env::temp_dir().join(format!(
                 "theoria-benchmark-cleanup-test-{}-{sequence}",

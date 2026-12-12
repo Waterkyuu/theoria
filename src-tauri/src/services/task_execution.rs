@@ -853,7 +853,7 @@ mod tests {
 
     #[test]
     fn execution_completion_saves_fast_agent_while_first_worker_is_blocked() {
-        tauri::async_runtime::block_on(async {
+        crate::RUNTIME.block_on(async {
             let fixture = ExecutionFixture::new().await;
             let (release, blocked) = tokio::sync::oneshot::channel();
             let slow = fixture.execution(
@@ -912,7 +912,7 @@ mod tests {
 
     #[test]
     fn execution_completion_persists_panic_and_drains_sibling_before_reporting_error() {
-        tauri::async_runtime::block_on(async {
+        crate::RUNTIME.block_on(async {
             let fixture = ExecutionFixture::new().await;
             let broken = fixture.execution(
                 0,
@@ -945,7 +945,7 @@ mod tests {
 
     #[test]
     fn execution_completion_drains_siblings_after_one_result_write_fails() {
-        tauri::async_runtime::block_on(async {
+        crate::RUNTIME.block_on(async {
             let fixture = ExecutionFixture::new().await;
             fixture
                 .database
