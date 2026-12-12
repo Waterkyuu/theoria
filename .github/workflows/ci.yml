@@ -84,7 +84,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+          sudo apt-get install -y libgtk-4-dev libwebkit2gtk-4.1-dev build-essential libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -108,8 +108,8 @@ jobs:
       - name: Check Rust targets
         run: cargo check --manifest-path src-tauri/Cargo.toml --all-targets --all-features
 
-      - name: Build desktop executable
-        run: cargo build --manifest-path src-tauri/Cargo.toml --all-features
+      - name: Build native desktop executable
+        run: cargo build --manifest-path src-tauri/Cargo.toml
 
       - name: Prepare Python verifier image
         if: runner.os == 'Linux'
