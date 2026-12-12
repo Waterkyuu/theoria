@@ -6,22 +6,22 @@ repo = "local"
 id = "rustfmt"
 name = "Check Rust formatting"
 language = "system"
-entry = "cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check"
-files = '^src-tauri/.*\.rs$'
+entry = "cargo fmt --all -- --check"
+files = '^(src|tests)/.*\.rs$'
 pass_filenames = false
 
 [[repos.hooks]]
 id = "clippy"
 name = "Lint Rust targets"
 language = "system"
-entry = "cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --all-features -- -D warnings"
-files = '^src-tauri/.*\.rs$'
+entry = "cargo clippy --locked --all-targets --all-features -- -D warnings"
+files = '^(src|tests)/.*\.rs$'
 pass_filenames = false
 
 [[repos.hooks]]
 id = "cargo-check"
 name = "Check Rust manifests"
 language = "system"
-entry = "cargo check --manifest-path src-tauri/Cargo.toml --all-targets --all-features"
-files = '^src-tauri/(Cargo\.lock|.*\.toml)$'
+entry = "cargo check --locked --all-targets --all-features"
+files = '^Cargo\.(lock|toml)$'
 pass_filenames = false

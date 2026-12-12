@@ -1,0 +1,53 @@
+[package]
+name = "Theoria"
+version = "0.1.0"
+description = "Theoria native desktop workspace"
+rust-version = "1.97"
+edition = "2021"
+
+[lib]
+name = "theoria"
+
+[dependencies]
+nsh-core = "=0.9.0"
+nsh-base = { version = "=0.9.0", default-features = false }
+nsh-icon = "0.2.4"
+nsh-icon-lucide = "0.2.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+dirs = "6"
+reqwest = { version = "0.13", default-features = false, features = [
+	"blocking",
+	"rustls",
+	"system-proxy",
+] }
+sha2 = { version = "0.10", default-features = false }
+leveldb-forensic = "0.1.2"
+notify = "8.2.0"
+rusqlite = { version = "0.39.0", default-features = false }
+toml = "1.1.4"
+sysinfo = "0.39.6"
+sea-orm = { version = "2.0.2", default-features = false, features = [
+	"macros",
+	"runtime-tokio",
+	"sqlx-sqlite",
+] }
+sea-orm-migration = { version = "2.0.2", default-features = false, features = [
+	"runtime-tokio",
+	"sqlx-sqlite",
+] }
+tokio = { version = "1", features = ["fs", "sync", "rt-multi-thread"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+nsh-platform-macos = { version = "=0.9.0", default-features = false }
+[target.'cfg(target_os = "linux")'.dependencies]
+nsh-platform-linux = { version = "=0.9.0", default-features = false }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+nsh-platform-windows = { version = "=0.9.0", default-features = false }
+
+[dev-dependencies]
+nsh-engine = { version = "=0.9.0", default-features = false }
+nsh-testing = { version = "=0.9.0", default-features = false }
+tempfile = "3"
