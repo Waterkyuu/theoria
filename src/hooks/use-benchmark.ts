@@ -1,19 +1,9 @@
-import { cleanup, computed, effect, signal } from "nsh";
-import { Benchmarks } from "theoria-native";
-import type { Tag } from "../types/benchmark";
-import { report } from "../utils/error";
-
-/**
- * NSH resources discard superseded queries and keep the last result during a refresh.
- */
-const useQuery = <T>(request: () => Promise<unknown>) => {
-	const result = computed(async () => (await request()) as T);
-	effect(() => {
-		const error = result.error();
-		if (error) report(error);
-	});
-	return result;
-};
+import { cleanup, computed, signal } from "nsh";
+import { benchmarkTags } from "~/queries/benchmark";
+import { queryClient } from "~/queries/client";
+import type { Tag } from "~/types/benchmark";
+import { report } from "~/utils/error";
+import { useQuery } from "./use-query";
 
 /**
  * Prevent duplicate writes and late navigation after the initiating screen closes.
@@ -46,13 +36,17 @@ const useOperation = () => {
  * Share tag creation and selection within one editor or import screen.
  */
 const useTagSelection = (initial: string | null = null) => {
-	const tags = useQuery<Tag[]>(() => Benchmarks.tags());
+	const result = useQuery(benchmarkTags);
+	const tags = computed(() => result().data);
 	const selected = signal(initial);
 	const created = (tag: Tag) => {
-		tags.mutate([...(tags() ?? []), tag]);
+		queryClient.setQueryData<Tag[]>(benchmarkTags().queryKey, (previous) => [
+			...(previous ?? []),
+			tag,
+		]);
 		selected.set(tag.id);
 	};
 	return { tags, selected, created };
 };
 
-export { useTagSelection, useOperation, useQuery };
+export { useTagSelection, useOperation };

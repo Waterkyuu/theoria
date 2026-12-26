@@ -1,3 +1,5 @@
+import { useQuery } from "~/hooks/use-query";
+import { benchmarkDrafts } from "~/queries/benchmark";
 import { signal, Text, View } from "nsh";
 import { FileDialog } from "nsh/desktop";
 import { Benchmarks } from "theoria-native";
@@ -5,24 +7,16 @@ import { Action, Caption, Heading } from "../../../components/ui/controls";
 import { notify, refresh } from "../../../stores/desktop";
 import { tr } from "../../../utils/i18n";
 import { emptyCase } from "../../../utils/benchmark";
-import {
-	useTagSelection,
-	useOperation,
-	useQuery,
-} from "../../../hooks/use-benchmark";
+import { useTagSelection, useOperation } from "../../../hooks/use-benchmark";
 import {
 	type PageProps,
 	type Detail,
 	type Document,
 	type Draft,
+	type DraftSummary,
 } from "../../../types/benchmark";
 import { Labeled, Tags, CreateTag } from "./fields";
 
-type DraftSummary = Pick<Draft, "id" | "revision"> &
-	Pick<Document, "name"> & {
-		/** Editable case count. */
-		caseCount: number;
-	};
 type ImportPreview = Pick<Document, "name" | "description"> &
 	Pick<DraftSummary, "caseCount"> &
 	Pick<Draft, "issues"> & {
@@ -35,12 +29,12 @@ type ImportPreview = Pick<Document, "name" | "description"> &
  */
 const Drafts = (props: PageProps) => {
 	const page = signal(0);
-	const drafts = useQuery<DraftSummary[]>(() => Benchmarks.drafts(page()));
+	const drafts = useQuery(() => benchmarkDrafts(page()));
 	const opening = useOperation();
 	return (
 		<View class="gap-4">
 			<Heading title={tr("Drafts", "草稿")} />
-			{drafts()?.map((row) => (
+			{drafts().data?.map((row) => (
 				<View class="gap-2 p-4 rounded-xl border border-border">
 					<Text class="text-base font-semibold text-foreground">
 						{row.name || tr("Untitled draft", "未命名草稿")}
@@ -66,10 +60,10 @@ const Drafts = (props: PageProps) => {
 					</View>
 				</View>
 			))}
-			{!drafts()?.length && (
+			{!drafts().data?.length && (
 				<Caption
 					text={
-						drafts()
+						drafts().data
 							? tr("No drafts.", "暂无草稿。")
 							: tr("Loading…", "加载中…")
 					}
@@ -82,7 +76,7 @@ const Drafts = (props: PageProps) => {
 						onPress={() => page.update((n) => n - 1)}
 					/>
 				)}
-				{drafts()?.length === 30 && (
+				{drafts().data?.length === 30 && (
 					<Action
 						label={tr("Next", "下一页")}
 						onPress={() => page.update((n) => n + 1)}

@@ -1,13 +1,4 @@
-import {
-	batch,
-	linkedSignal,
-	resource,
-	Scroll,
-	signal,
-	Text,
-	View,
-	windowSize,
-} from "nsh";
+import { batch, computed, Scroll, signal, Text, View, windowSize } from "nsh";
 import { Button, Input, Menu, MenuItem, Popover, Select } from "nsh/base";
 import { Icon } from "nsh-icon";
 import {
@@ -19,7 +10,13 @@ import {
 	Tag as TagIcon,
 	UserSearch,
 } from "nsh-icon-lucide";
-import { Benchmarks } from "theoria-native";
+import {
+	benchmarkDetail,
+	benchmarkTags,
+	useCatalog,
+} from "~/queries/benchmark";
+import { queryClient } from "~/queries/client";
+import { useQuery } from "~/hooks/use-query";
 import {
 	Action,
 	Caption,
@@ -27,15 +24,9 @@ import {
 	Header,
 	Heading,
 } from "../../../components/ui/controls";
-import { revision } from "../../../stores/desktop";
 import { tr } from "../../../utils/i18n";
-import { useOperation, useQuery } from "../../../hooks/use-benchmark";
-import {
-	type PageProps,
-	type Detail,
-	type Summary,
-	type Tag,
-} from "../../../types/benchmark";
+import { useOperation } from "../../../hooks/use-benchmark";
+import { type PageProps, type Summary } from "../../../types/benchmark";
 import { tagIcon } from "./fields";
 
 type FilterProps = {
@@ -81,7 +72,7 @@ const Filter = (props: FilterProps) => {
  * Keep filters and loaded pages scoped to the open catalog.
  */
 const Catalog = (props: PageProps) => {
-	const tags = useQuery<Tag[]>(() => Benchmarks.tags());
+	const tags = useQuery(benchmarkTags);
 	const selected = signal<string[]>([]);
 	const tagQuery = signal("");
 	const search = signal("");
@@ -107,51 +98,24 @@ const Catalog = (props: PageProps) => {
 			author.set(0);
 		});
 	const all = () => !selected().length && !author() && !search();
-	// Changing a filter starts a new cursor. Only a successful page can advance it.
-	const cursor = linkedSignal(() => ({
-		revision: revision(),
+	const result = useCatalog(() => ({
 		query: search(),
 		ids: selected(),
 		by: authors[author()],
 		sort: sorts[order()],
-		page: 0,
-		rows: [] as Summary[],
 	}));
-	const result = resource(cursor, async (request) => {
-		const { query, ids, by, sort, page } = request;
-		const items = (await Benchmarks.list(
-			query,
-			ids,
-			by,
-			sort,
-			page,
-		)) as Summary[];
-		return {
-			request,
-			rows: request.rows.concat(items),
-			more: items.length === 30,
-		};
-	});
-	const rows = () =>
-		result()?.request === cursor() ? result()!.rows : cursor().rows;
-	const next = () =>
-		cursor.update((request) => ({
-			...request,
-			page: request.page + 1,
-			rows: rows(),
-		}));
+	const rows = computed(() => result().data?.pages.flat() ?? []);
 	const opening = useOperation();
 	function card(row: Summary) {
-		const tag = tags()?.find((item) => item.id === row.tagId);
+		const tag = tags().data?.find((item) => item.id === row.tagId);
 		return (
 			<View class="flex-1 gap-4 rounded-xl border border-border bg-background p-6">
 				<Button
 					class="gap-4"
 					onPress={() =>
 						opening.run(
-							() => Benchmarks.detail(row.id, null),
-							(data) =>
-								props.navigate({ name: "overview", detail: data as Detail }),
+							() => queryClient.fetchQuery(benchmarkDetail(row.id, null)),
+							(data) => props.navigate({ name: "overview", detail: data }),
 						)
 					}
 				>
@@ -302,7 +266,7 @@ const Catalog = (props: PageProps) => {
 									placeholder={tr("Search tags…", "搜索标签…")}
 								/>
 								<Scroll class="max-h-[260px]">
-									{(tags() ?? [])
+									{(tags().data ?? [])
 										.filter((tag) =>
 											tag.name.toLowerCase().includes(tagQuery().toLowerCase()),
 										)
@@ -350,16 +314,16 @@ const Catalog = (props: PageProps) => {
 					</View>
 					<View class="gap-4">
 						{cards()}
-						{result.error() ? (
+						{result().isError ? (
 							<Action
 								label={tr("Retry", "重试")}
-								onPress={() => result.refetch()}
+								onPress={() => result().refetch()}
 							/>
 						) : !rows().length ? (
 							<View class="p-6 items-center">
 								<Caption
 									text={
-										result.loading()
+										result().isFetching
 											? tr("Loading…", "加载中…")
 											: tr(
 													"No benchmarks found. Create one or clear the filters.",
@@ -369,11 +333,11 @@ const Catalog = (props: PageProps) => {
 								/>
 							</View>
 						) : (
-							result()?.more && (
+							result().hasNextPage && (
 								<Action
 									label={tr("Load more", "加载更多")}
-									disabled={result.loading()}
-									onPress={next}
+									disabled={result().isFetching}
+									onPress={() => result().fetchNextPage()}
 								/>
 							)
 						)}

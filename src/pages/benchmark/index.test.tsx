@@ -38,3 +38,35 @@ test("publishing a case makes it available for a workspace evaluation", async ()
 	await app.waitFor("Check and run");
 	expect(app.enabled("role:button[Check and run]")).toBe(true);
 });
+
+test("the editor shares tags with the catalog and returning reuses its first page", async () => {
+	let tags = 0;
+	let pages = 0;
+	const app = await open("../../App.tsx", {
+		host: { params: { temporary: true } },
+		platform: "macos",
+		width: 1280,
+		height: 920,
+		modules: {
+			"theoria-native": {
+				"Benchmarks.tags": () => {
+					tags++;
+					return [];
+				},
+				"Benchmarks.list": () => {
+					pages++;
+					return [];
+				},
+			},
+		},
+	});
+	await app.press("text:Benchmark");
+	await app.waitFor("No benchmarks found. Create one or clear the filters.");
+	await app.press("Add new");
+	await app.press("New benchmark");
+	await app.waitFor("id:benchmark-name");
+	await app.press("Back to benchmarks");
+	await app.waitFor("No benchmarks found. Create one or clear the filters.");
+	expect(tags).toBe(1);
+	expect(pages).toBe(1);
+});

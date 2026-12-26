@@ -1,3 +1,5 @@
+import { useQuery } from "~/hooks/use-query";
+import { benchmarkDetail } from "~/queries/benchmark";
 import { linkedSignal, Scroll, signal, Text, View } from "nsh";
 import { AlertDialog, Button } from "nsh/base";
 import { Icon } from "nsh-icon";
@@ -13,7 +15,7 @@ import {
 import { report } from "../../utils/error";
 import { tr } from "../../utils/i18n";
 import { type Mount } from "../../types/navigation";
-import { useOperation, useQuery } from "../../hooks/use-benchmark";
+import { useOperation } from "../../hooks/use-benchmark";
 import {
 	type Case,
 	type PageProps,
@@ -302,15 +304,15 @@ const Overview = (
  * Read the pinned version even when a newer catalog version is available.
  */
 const Mounted = (props: MountedProps) => {
-	const detail = useQuery<Detail>(() =>
-		Benchmarks.detail(props.mount.benchmarkId, props.mount.versionId),
+	const detail = useQuery(() =>
+		benchmarkDetail(props.mount.benchmarkId, props.mount.versionId),
 	);
 	return (
 		<View>
-			{detail() ? (
+			{detail().data ? (
 				<Overview
 					mount={props.mount}
-					detail={detail()!}
+					detail={detail().data!}
 					navigate={props.navigate}
 				/>
 			) : (
