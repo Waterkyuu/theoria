@@ -2,7 +2,8 @@ import { expect, open, test } from "nsh/test";
 
 test("a completed task stops polling and reopens from the same history entry", async () => {
 	let reads = 0;
-	const app = await open("../../test-app.tsx", {
+	const app = await open("../../App.tsx", {
+		host: { params: { temporary: true } },
 		platform: "macos",
 		width: 1120,
 		height: 720,

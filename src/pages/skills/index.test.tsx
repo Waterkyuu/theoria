@@ -1,7 +1,8 @@
 import { expect, open, test } from "nsh/test";
 
 test("a skill created in TSX reopens from the native library with its manifest", async () => {
-	const app = await open("../../test-app.tsx", {
+	const app = await open("../../App.tsx", {
+		host: { params: { temporary: true } },
 		platform: "macos",
 		width: 1280,
 		height: 1000,
@@ -26,7 +27,8 @@ test("a skill created in TSX reopens from the native library with its manifest",
 
 test("returning to a fresh skill library reuses the native list", async () => {
 	let reads = 0;
-	const app = await open("../../test-app.tsx", {
+	const app = await open("../../App.tsx", {
+		host: { params: { temporary: true } },
 		platform: "macos",
 		modules: {
 			"theoria-native": {

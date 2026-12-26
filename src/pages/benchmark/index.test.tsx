@@ -1,7 +1,8 @@
 import { expect, open, test } from "nsh/test";
 
 test("publishing a case makes it available for a workspace evaluation", async () => {
-	const app = await open("../../test-app.tsx", {
+	const app = await open("../../App.tsx", {
+		host: { params: { temporary: true } },
 		platform: "macos",
 		width: 1440,
 		height: 1600,

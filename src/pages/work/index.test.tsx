@@ -1,7 +1,8 @@
 import { expect, open, test } from "nsh/test";
 
 test("the task composer keeps the draft when switching agent and permission menus", async () => {
-	const app = await open("../../test-app.tsx", {
+	const app = await open("../../App.tsx", {
+		host: { params: { temporary: true } },
 		platform: "macos",
 		width: 1440,
 		height: 900,
