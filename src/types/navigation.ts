@@ -1,3 +1,20 @@
+import type { Status } from "./work";
+
+type TaskSummary = {
+	/** Stable task identifier for navigation and edits. */
+	id: string;
+	/** User-visible title in the sidebar. */
+	title: string;
+	/** Determines the task detail screen. */
+	kind: "work" | "benchmark";
+	/** Null for personal tasks in Recent. */
+	workspaceId: string | null;
+	/** Active benchmark tasks cannot be deleted. */
+	status: Status;
+	/** Display a pin even when the pointer leaves the item. */
+	pinned: boolean;
+};
+
 type Workspace = {
 	/** Persistent registration key. */
 	id: string;
@@ -46,4 +63,4 @@ type Page =
 			id: string;
 	  };
 
-export type { Page, Mount, Workspace };
+export type { Page, Mount, Workspace, TaskSummary };

@@ -1,24 +1,14 @@
-import {
-	computed,
-	effect,
-	resource,
-	Scroll,
-	signal,
-	Text,
-	View,
-	windowSize,
-} from "nsh";
+import { useQuery } from "~/hooks/use-query";
+import { taskDetail } from "~/queries/task";
+import { computed, Scroll, signal, Text, View, windowSize } from "nsh";
 import { Button, ResizablePanel, ResizablePanelGroup } from "nsh/base";
 import { Icon } from "nsh-icon";
 import { Columns3 } from "nsh-icon-lucide";
-import { Work } from "theoria-native";
 import { Header } from "../../components/ui/controls";
-import { revision } from "../../stores/desktop";
-import { report } from "../../utils/error";
 import { tr } from "../../utils/i18n";
 import { Environment } from "../../components/work-controls";
 import { useAgentMenu } from "../../hooks/use-agent-menu";
-import { type Agent, type Task } from "../../types/work";
+import { type Agent } from "../../types/work";
 import { Summary, Transcript } from "./components/task-comparison";
 import { FollowUp } from "./components/follow-up";
 
@@ -28,17 +18,13 @@ type DetailProps = {
 };
 
 /**
- * Keep one native read outstanding while the selected task is running. The
- * resource invalidates older reads when a run ends or the selected task changes.
+ * Keep the comparison layout local while the selected task updates in the cache.
  *
  * @example
  * <WorkDetail id={id} />
  */
 const WorkDetail = (props: DetailProps) => {
-	const detail = resource(
-		() => [props.id, revision()] as const,
-		async ([id]) => (await Work.detail(id)) as Task,
-	);
+	const detail = useQuery(() => taskDetail(props.id));
 	const summary = signal(false);
 	const full = signal(false);
 	const width = signal<number | null>(null);
@@ -46,7 +32,7 @@ const WorkDetail = (props: DetailProps) => {
 		() => summary() && (full() || windowSize().width < 768),
 	);
 	const picker = useAgentMenu();
-	const agents = computed(() => detail()?.agents ?? []);
+	const agents = computed(() => detail().data?.agents ?? []);
 	const rows = computed(() => {
 		const count = agents().length;
 		const w = windowSize().width;
@@ -59,24 +45,13 @@ const WorkDetail = (props: DetailProps) => {
 		return chunks;
 	});
 	const targets = computed(() => {
-		const status = detail()?.status;
+		const status = detail().data?.status;
 		if (status !== "completed" && status !== "waiting" && status !== "failed")
 			return [];
 		return agents().filter(
 			(a) =>
 				a.resumable && (a.status === "completed" || a.status === "waiting"),
 		);
-	});
-	effect(() => {
-		if (detail.error()) {
-			report(detail.error());
-			return;
-		}
-		const status = detail()?.status;
-		if (detail.loading() || (status !== "preparing" && status !== "running"))
-			return;
-		const timer = setTimeout(() => detail.refetch(), 1000);
-		return () => clearTimeout(timer);
 	});
 	/**
 	 * Always reopen the comparison in the default split view.
@@ -88,7 +63,7 @@ const WorkDetail = (props: DetailProps) => {
 	return (
 		<View class="flex-1 bg-background">
 			<Header
-				title={detail()?.title ?? tr("Restoring task", "正在恢复任务")}
+				title={detail().data?.title ?? tr("Restoring task", "正在恢复任务")}
 				trailing={
 					<Button
 						class="h-7 flex-row items-center gap-1 rounded-md border border-border px-2 hover:bg-muted"
