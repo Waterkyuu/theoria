@@ -2,7 +2,7 @@ use serde::Serialize;
 use std::path::PathBuf;
 
 use crate::domain::benchmark::BenchmarkValidationIssue;
-use crate::i18n::{self, ErrorMessageKey};
+use crate::i18n;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum AppError {
@@ -83,245 +83,73 @@ pub(crate) enum DisplayErrorDetails {
 
 impl From<AppError> for DisplayError {
     fn from(error: AppError) -> Self {
-        Self::map(error, i18n::message)
+        Self::from_app_error(error, i18n::current_locale())
     }
 }
 
 impl DisplayError {
-    #[cfg(test)]
     fn from_app_error(error: AppError, locale: &str) -> Self {
-        Self::map(error, |key| i18n::message_for_locale(key, locale))
-    }
-
-    fn map(error: AppError, translate: impl FnOnce(ErrorMessageKey) -> &'static str) -> Self {
-        let details = match &error {
+        let code = match &error {
+            AppError::ClaudeNotInstalled => "CLAUDE_NOT_INSTALLED",
+            AppError::ClaudeProbeFailed => "CLAUDE_PROBE_FAILED",
+            AppError::ClaudeProtocolFailed => "CLAUDE_PROTOCOL_FAILED",
+            AppError::ClaudeNeedsInput => "CLAUDE_NEEDS_INPUT",
+            AppError::ClaudeTaskFailed => "CLAUDE_TASK_FAILED",
+            AppError::ClaudeTimedOut => "CLAUDE_TIMED_OUT",
+            AppError::CodexProbeFailed => "CODEX_PROBE_FAILED",
+            AppError::CodexProtocolFailed => "CODEX_PROTOCOL_FAILED",
+            AppError::CodexNeedsInput => "CODEX_NEEDS_INPUT",
+            AppError::CodexTaskFailed => "CODEX_TASK_FAILED",
+            AppError::CodexModelUnavailable => "CODEX_MODEL_UNAVAILABLE",
+            AppError::CodexTimedOut => "CODEX_TIMED_OUT",
+            AppError::OpenCodeNotInstalled => "OPENCODE_NOT_INSTALLED",
+            AppError::OpenCodeProbeFailed => "OPENCODE_PROBE_FAILED",
+            AppError::OpenCodeProtocolFailed => "OPENCODE_PROTOCOL_FAILED",
+            AppError::OpenCodeNeedsInput => "OPENCODE_NEEDS_INPUT",
+            AppError::OpenCodeTaskFailed => "OPENCODE_TASK_FAILED",
+            AppError::OpenCodeTimedOut => "OPENCODE_TIMED_OUT",
+            AppError::ProcessProbeFailed => "PROCESS_PROBE_FAILED",
+            AppError::WorkBuddyNotInstalled => "WORKBUDDY_NOT_INSTALLED",
+            AppError::WorkBuddyConfigReadFailed => "WORKBUDDY_CONFIG_READ_FAILED",
+            AppError::WorkBuddyProbeFailed => "WORKBUDDY_PROBE_FAILED",
+            AppError::WorkBuddyProtocolFailed => "WORKBUDDY_PROTOCOL_FAILED",
+            AppError::WorkBuddyNeedsInput => "WORKBUDDY_NEEDS_INPUT",
+            AppError::WorkBuddyTaskFailed => "WORKBUDDY_TASK_FAILED",
+            AppError::WorkBuddyTimedOut => "WORKBUDDY_TIMED_OUT",
+            AppError::InvalidQuery => "INVALID_QUERY",
+            AppError::InvalidWorkspace => "INVALID_WORKSPACE",
+            AppError::WorkspaceDatabaseFailed => "WORKSPACE_DATABASE_FAILED",
+            AppError::WorkspaceFilesystemFailed => "WORKSPACE_FILESYSTEM_FAILED",
+            AppError::InvalidSkill => "INVALID_SKILL",
+            AppError::SkillDatabaseFailed => "SKILL_DATABASE_FAILED",
+            AppError::SkillFilesystemFailed => "SKILL_FILESYSTEM_FAILED",
+            AppError::TaskDatabaseFailed => "TASK_DATABASE_FAILED",
+            AppError::InvalidBenchmark => "INVALID_BENCHMARK",
+            AppError::BenchmarkValidationFailed(_) => "BENCHMARK_VALIDATION_FAILED",
+            AppError::BenchmarkDatabaseFailed => "BENCHMARK_DATABASE_FAILED",
+            AppError::BenchmarkNotFound => "BENCHMARK_NOT_FOUND",
+            AppError::BenchmarkConflict => "BENCHMARK_CONFLICT",
+            AppError::BenchmarkMountRequired => "BENCHMARK_MOUNT_REQUIRED",
+            AppError::BenchmarkReadOnly => "BENCHMARK_READ_ONLY",
+            AppError::BenchmarkAssetUnavailable => "BENCHMARK_ASSET_UNAVAILABLE",
+            AppError::BenchmarkVerifierUnavailable => "BENCHMARK_VERIFIER_UNAVAILABLE",
+            AppError::InvalidTask => "INVALID_TASK",
+            AppError::TaskNotFound => "TASK_NOT_FOUND",
+            AppError::TaskPreparationFailed => "TASK_PREPARATION_FAILED",
+            AppError::TaskResultFailed => "TASK_RESULT_FAILED",
+            AppError::UnsafeWorkspaceLink(_) => "UNSAFE_WORKSPACE_LINK",
+            AppError::WorkerFailed => "WORKER_FAILED",
+        };
+        let details = match error {
             AppError::BenchmarkValidationFailed(issues) => {
-                Some(DisplayErrorDetails::BenchmarkValidation {
-                    issues: issues.clone(),
-                })
+                Some(DisplayErrorDetails::BenchmarkValidation { issues })
             }
             _ => None,
-        };
-        let (code, key, path) = match error {
-            AppError::ClaudeNotInstalled => (
-                "CLAUDE_NOT_INSTALLED",
-                ErrorMessageKey::ClaudeNotInstalled,
-                None,
-            ),
-            AppError::ClaudeProbeFailed => (
-                "CLAUDE_PROBE_FAILED",
-                ErrorMessageKey::ClaudeProbeFailed,
-                None,
-            ),
-            AppError::ClaudeProtocolFailed => (
-                "CLAUDE_PROTOCOL_FAILED",
-                ErrorMessageKey::ClaudeProtocolFailed,
-                None,
-            ),
-            AppError::ClaudeNeedsInput => (
-                "CLAUDE_NEEDS_INPUT",
-                ErrorMessageKey::ClaudeNeedsInput,
-                None,
-            ),
-            AppError::ClaudeTaskFailed => (
-                "CLAUDE_TASK_FAILED",
-                ErrorMessageKey::ClaudeTaskFailed,
-                None,
-            ),
-            AppError::ClaudeTimedOut => ("CLAUDE_TIMED_OUT", ErrorMessageKey::ClaudeTimedOut, None),
-            AppError::CodexProbeFailed => (
-                "CODEX_PROBE_FAILED",
-                ErrorMessageKey::CodexProbeFailed,
-                None,
-            ),
-            AppError::CodexProtocolFailed => (
-                "CODEX_PROTOCOL_FAILED",
-                ErrorMessageKey::CodexProtocolFailed,
-                None,
-            ),
-            AppError::CodexNeedsInput => {
-                ("CODEX_NEEDS_INPUT", ErrorMessageKey::CodexNeedsInput, None)
-            }
-            AppError::CodexTaskFailed => {
-                ("CODEX_TASK_FAILED", ErrorMessageKey::CodexTaskFailed, None)
-            }
-            AppError::CodexModelUnavailable => (
-                "CODEX_MODEL_UNAVAILABLE",
-                ErrorMessageKey::CodexModelUnavailable,
-                None,
-            ),
-            AppError::CodexTimedOut => ("CODEX_TIMED_OUT", ErrorMessageKey::CodexTimedOut, None),
-            AppError::OpenCodeNotInstalled => (
-                "OPENCODE_NOT_INSTALLED",
-                ErrorMessageKey::OpenCodeNotInstalled,
-                None,
-            ),
-            AppError::OpenCodeProbeFailed => (
-                "OPENCODE_PROBE_FAILED",
-                ErrorMessageKey::OpenCodeProbeFailed,
-                None,
-            ),
-            AppError::OpenCodeProtocolFailed => (
-                "OPENCODE_PROTOCOL_FAILED",
-                ErrorMessageKey::OpenCodeProtocolFailed,
-                None,
-            ),
-            AppError::OpenCodeNeedsInput => (
-                "OPENCODE_NEEDS_INPUT",
-                ErrorMessageKey::OpenCodeNeedsInput,
-                None,
-            ),
-            AppError::OpenCodeTaskFailed => (
-                "OPENCODE_TASK_FAILED",
-                ErrorMessageKey::OpenCodeTaskFailed,
-                None,
-            ),
-            AppError::OpenCodeTimedOut => (
-                "OPENCODE_TIMED_OUT",
-                ErrorMessageKey::OpenCodeTimedOut,
-                None,
-            ),
-            AppError::ProcessProbeFailed => (
-                "PROCESS_PROBE_FAILED",
-                ErrorMessageKey::ProcessProbeFailed,
-                None,
-            ),
-            AppError::WorkBuddyNotInstalled => (
-                "WORKBUDDY_NOT_INSTALLED",
-                ErrorMessageKey::WorkBuddyNotInstalled,
-                None,
-            ),
-            AppError::WorkBuddyConfigReadFailed => (
-                "WORKBUDDY_CONFIG_READ_FAILED",
-                ErrorMessageKey::WorkBuddyConfigReadFailed,
-                None,
-            ),
-            AppError::WorkBuddyProbeFailed => (
-                "WORKBUDDY_PROBE_FAILED",
-                ErrorMessageKey::WorkBuddyProbeFailed,
-                None,
-            ),
-            AppError::WorkBuddyProtocolFailed => (
-                "WORKBUDDY_PROTOCOL_FAILED",
-                ErrorMessageKey::WorkBuddyProtocolFailed,
-                None,
-            ),
-            AppError::WorkBuddyNeedsInput => (
-                "WORKBUDDY_NEEDS_INPUT",
-                ErrorMessageKey::WorkBuddyNeedsInput,
-                None,
-            ),
-            AppError::WorkBuddyTaskFailed => (
-                "WORKBUDDY_TASK_FAILED",
-                ErrorMessageKey::WorkBuddyTaskFailed,
-                None,
-            ),
-            AppError::WorkBuddyTimedOut => (
-                "WORKBUDDY_TIMED_OUT",
-                ErrorMessageKey::WorkBuddyTimedOut,
-                None,
-            ),
-            AppError::InvalidQuery => ("INVALID_QUERY", ErrorMessageKey::InvalidQuery, None),
-            AppError::InvalidWorkspace => {
-                ("INVALID_WORKSPACE", ErrorMessageKey::InvalidWorkspace, None)
-            }
-            AppError::WorkspaceDatabaseFailed => (
-                "WORKSPACE_DATABASE_FAILED",
-                ErrorMessageKey::WorkspaceDatabaseFailed,
-                None,
-            ),
-            AppError::WorkspaceFilesystemFailed => (
-                "WORKSPACE_FILESYSTEM_FAILED",
-                ErrorMessageKey::WorkspaceFilesystemFailed,
-                None,
-            ),
-            AppError::InvalidSkill => ("INVALID_SKILL", ErrorMessageKey::InvalidSkill, None),
-            AppError::SkillDatabaseFailed => (
-                "SKILL_DATABASE_FAILED",
-                ErrorMessageKey::SkillDatabaseFailed,
-                None,
-            ),
-            AppError::SkillFilesystemFailed => (
-                "SKILL_FILESYSTEM_FAILED",
-                ErrorMessageKey::SkillFilesystemFailed,
-                None,
-            ),
-            AppError::TaskDatabaseFailed => (
-                "TASK_DATABASE_FAILED",
-                ErrorMessageKey::TaskDatabaseFailed,
-                None,
-            ),
-            AppError::InvalidBenchmark => {
-                ("INVALID_BENCHMARK", ErrorMessageKey::InvalidBenchmark, None)
-            }
-            AppError::BenchmarkValidationFailed(_) => (
-                "BENCHMARK_VALIDATION_FAILED",
-                ErrorMessageKey::InvalidBenchmark,
-                None,
-            ),
-            AppError::BenchmarkDatabaseFailed => (
-                "BENCHMARK_DATABASE_FAILED",
-                ErrorMessageKey::BenchmarkDatabaseFailed,
-                None,
-            ),
-            AppError::BenchmarkNotFound => (
-                "BENCHMARK_NOT_FOUND",
-                ErrorMessageKey::BenchmarkNotFound,
-                None,
-            ),
-            AppError::BenchmarkConflict => (
-                "BENCHMARK_CONFLICT",
-                ErrorMessageKey::BenchmarkConflict,
-                None,
-            ),
-            AppError::BenchmarkMountRequired => (
-                "BENCHMARK_MOUNT_REQUIRED",
-                ErrorMessageKey::BenchmarkMountRequired,
-                None,
-            ),
-            AppError::BenchmarkReadOnly => (
-                "BENCHMARK_READ_ONLY",
-                ErrorMessageKey::BenchmarkReadOnly,
-                None,
-            ),
-            AppError::BenchmarkAssetUnavailable => (
-                "BENCHMARK_ASSET_UNAVAILABLE",
-                ErrorMessageKey::BenchmarkAssetUnavailable,
-                None,
-            ),
-            AppError::BenchmarkVerifierUnavailable => (
-                "BENCHMARK_VERIFIER_UNAVAILABLE",
-                ErrorMessageKey::BenchmarkVerifierUnavailable,
-                None,
-            ),
-            AppError::InvalidTask => ("INVALID_TASK", ErrorMessageKey::InvalidTask, None),
-            AppError::TaskNotFound => ("TASK_NOT_FOUND", ErrorMessageKey::TaskNotFound, None),
-            AppError::TaskPreparationFailed => (
-                "TASK_PREPARATION_FAILED",
-                ErrorMessageKey::TaskPreparationFailed,
-                None,
-            ),
-            AppError::TaskResultFailed => (
-                "TASK_RESULT_FAILED",
-                ErrorMessageKey::TaskResultFailed,
-                None,
-            ),
-            AppError::UnsafeWorkspaceLink(path) => (
-                "UNSAFE_WORKSPACE_LINK",
-                ErrorMessageKey::UnsafeWorkspaceLink,
-                Some(path),
-            ),
-            AppError::WorkerFailed => ("WORKER_FAILED", ErrorMessageKey::WorkerFailed, None),
-        };
-        let translated_message = translate(key);
-        let message = match path {
-            Some(path) => format!("{translated_message} {}", path.display()),
-            None => translated_message.to_string(),
         };
 
         Self {
             code,
-            message,
+            message: i18n::ERRORS.translate(locale, &format!("errors.{code}"), &[]),
             details,
         }
     }
@@ -345,6 +173,32 @@ mod tests {
 
         assert_eq!(error.code, "TASK_NOT_FOUND");
         assert_eq!(error.message, "未找到对应的任务记录");
+    }
+
+    #[test]
+    fn keeps_local_paths_out_of_translated_workspace_errors() {
+        let error = DisplayError::from_app_error(
+            AppError::UnsafeWorkspaceLink("/private/workspace/links/secret".into()),
+            "zh-CN",
+        );
+
+        assert_eq!(error.code, "UNSAFE_WORKSPACE_LINK");
+        assert_eq!(error.message, "Workspace 中的符号链接超出来源目录");
+    }
+
+    #[test]
+    fn native_error_catalogs_have_matching_nonempty_translations() {
+        let english: std::collections::BTreeMap<String, String> =
+            serde_json::from_str(include_str!("../../../locales/errors.en.json"))
+                .expect("Valid error catalog");
+        let chinese: std::collections::BTreeMap<String, String> =
+            serde_json::from_str(include_str!("../../../locales/errors.zh-CN.json"))
+                .expect("Valid error catalog");
+        assert!(english.keys().eq(chinese.keys()));
+        assert!(english
+            .values()
+            .chain(chinese.values())
+            .all(|text| !text.is_empty()));
     }
 
     #[test]

@@ -1,89 +1,34 @@
-mod en_us;
-mod zh_cn;
+use nsh_core::{i18n::Translations, platform::Locale};
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    LazyLock,
+};
 
-use std::sync::atomic::{AtomicU8, Ordering};
+// Tokio workers persist errors outside the NSH surface where t! reads its globals.
+pub(crate) static ERRORS: LazyLock<Translations> = LazyLock::new(|| {
+    Translations::from_json(concat!(
+        r#"{"en":"#,
+        include_str!("../../../locales/errors.en.json"),
+        r#","zh-CN":"#,
+        include_str!("../../../locales/errors.zh-CN.json"),
+        "}"
+    ))
+    .expect("Embedded NSH error catalogs must map translation keys to strings")
+});
 
-const EN_US: u8 = 0;
-const ZH_CN: u8 = 1;
-static ACTIVE_LOCALE: AtomicU8 = AtomicU8::new(EN_US);
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ErrorMessageKey {
-    ClaudeNotInstalled,
-    ClaudeProbeFailed,
-    ClaudeProtocolFailed,
-    ClaudeNeedsInput,
-    ClaudeTaskFailed,
-    ClaudeTimedOut,
-    CodexProbeFailed,
-    CodexProtocolFailed,
-    CodexNeedsInput,
-    CodexTaskFailed,
-    CodexModelUnavailable,
-    CodexTimedOut,
-    OpenCodeNotInstalled,
-    OpenCodeProbeFailed,
-    OpenCodeProtocolFailed,
-    OpenCodeNeedsInput,
-    OpenCodeTaskFailed,
-    OpenCodeTimedOut,
-    ProcessProbeFailed,
-    WorkBuddyNotInstalled,
-    WorkBuddyConfigReadFailed,
-    WorkBuddyProbeFailed,
-    WorkBuddyProtocolFailed,
-    WorkBuddyNeedsInput,
-    WorkBuddyTaskFailed,
-    WorkBuddyTimedOut,
-    InvalidQuery,
-    InvalidWorkspace,
-    WorkspaceDatabaseFailed,
-    WorkspaceFilesystemFailed,
-    InvalidSkill,
-    SkillDatabaseFailed,
-    SkillFilesystemFailed,
-    TaskDatabaseFailed,
-    InvalidTask,
-    InvalidBenchmark,
-    BenchmarkDatabaseFailed,
-    BenchmarkNotFound,
-    BenchmarkConflict,
-    BenchmarkMountRequired,
-    BenchmarkReadOnly,
-    BenchmarkAssetUnavailable,
-    BenchmarkVerifierUnavailable,
-
-    TaskNotFound,
-    TaskPreparationFailed,
-    TaskResultFailed,
-    UnsafeWorkspaceLink,
-    WorkerFailed,
-}
+static USE_CHINESE: AtomicBool = AtomicBool::new(false);
 
 pub(crate) fn set_locale(locale: &str) {
-    let locale = if locale.eq_ignore_ascii_case("zh-CN") || locale.starts_with("zh") {
-        ZH_CN
+    USE_CHINESE.store(
+        Locale::parse(locale).is_some_and(|tag| tag.language() == "zh"),
+        Ordering::Relaxed,
+    );
+}
+
+pub(crate) fn current_locale() -> &'static str {
+    if USE_CHINESE.load(Ordering::Relaxed) {
+        "zh-CN"
     } else {
-        EN_US
-    };
-    ACTIVE_LOCALE.store(locale, Ordering::Relaxed);
-}
-
-pub(crate) fn message(key: ErrorMessageKey) -> &'static str {
-    message_for_locale(key, current_locale())
-}
-
-pub(crate) fn message_for_locale(key: ErrorMessageKey, locale: &str) -> &'static str {
-    if locale.eq_ignore_ascii_case("zh-CN") || locale.starts_with("zh") {
-        zh_cn::message(key)
-    } else {
-        en_us::message(key)
-    }
-}
-
-fn current_locale() -> &'static str {
-    match ACTIVE_LOCALE.load(Ordering::Relaxed) {
-        ZH_CN => "zh-CN",
-        _ => "en-US",
+        "en-US"
     }
 }
