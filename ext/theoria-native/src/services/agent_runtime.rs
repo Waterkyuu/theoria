@@ -1,35 +1,43 @@
-use crate::adapters::agent::{
-    AgentAdapter, AgentExecutionConfig, AgentSessionRunOutput, AgentStatusAdapter,
-};
-use crate::adapters::claude::{ClaudeRuntimeSettingsCache, SystemClaudeAdapter};
-use crate::adapters::codex::{CodexRuntimeDefaultsCache, SystemCodexAdapter};
-use crate::adapters::opencode::SystemOpenCodeAdapter;
-use crate::adapters::workbuddy::SystemWorkBuddyAdapter;
-use crate::domain::agent_kind::AgentKind;
-use crate::domain::benchmark_task::BenchmarkAgentInvocation;
-use crate::error::AppError;
-use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use crate::errors::AppError;
+use crate::libs::agent::{AgentAdapter, AgentExecutionConfig, AgentSessionRunOutput};
+use crate::libs::claude::SystemClaudeAdapter;
+use crate::libs::codex::SystemCodexAdapter;
+use crate::libs::opencode::SystemOpenCodeAdapter;
+use crate::libs::workbuddy::SystemWorkBuddyAdapter;
+use crate::models::domain::agent_kind::AgentKind;
+use crate::models::domain::benchmark_task::BenchmarkAgentInvocation;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-/// Runtime configuration caches shared with one blocking Agent adapter call.
+/// Local providers shared by the picker, Work sessions and Benchmark trials.
 #[derive(Clone)]
-pub(crate) struct AgentRuntimeCaches {
-    /// Cached Codex configuration monitor state.
-    pub(crate) codex: CodexRuntimeDefaultsCache,
-    /// Cached Claude configuration monitor state.
-    pub(crate) claude: ClaudeRuntimeSettingsCache,
+pub(crate) struct AgentRuntime {
+    /// Adapter backed by the watched Codex runtime defaults.
+    pub(crate) codex: SystemCodexAdapter,
+    /// Adapter backed by the watched Claude settings.
+    pub(crate) claude: SystemClaudeAdapter,
+}
+
+impl AgentRuntime {
+    /// Select the same provider for login, settings and execution.
+    pub(crate) fn adapter(&self, kind: AgentKind) -> &dyn AgentAdapter {
+        match kind {
+            AgentKind::Codex => &self.codex,
+            AgentKind::Claude => &self.claude,
+            AgentKind::OpenCode => &SystemOpenCodeAdapter,
+            AgentKind::WorkBuddy => &SystemWorkBuddyAdapter,
+        }
+    }
 }
 
 /// Applies one Benchmark Case deadline around the shared Agent runtime call.
 pub(crate) fn run_benchmark_agent(
     invocation: BenchmarkAgentInvocation,
-    caches: AgentRuntimeCaches,
+    runtime: &AgentRuntime,
 ) -> Result<AgentSessionRunOutput, AppError> {
     run_benchmark_agent_with(invocation, move |invocation, cancelled| {
-        run_agent_turn(
-            invocation.agent_kind,
+        runtime.adapter(invocation.agent_kind).run_turn(
             &invocation.prompt,
             &invocation.working_directory,
             AgentExecutionConfig {
@@ -38,7 +46,6 @@ pub(crate) fn run_benchmark_agent(
                 file_access: Some(&invocation.file_access),
                 command_execution: Some(&invocation.command_execution),
             },
-            caches,
             invocation.session_id.as_deref(),
             cancelled,
         )
@@ -95,74 +102,17 @@ fn run_benchmark_agent_with(
     })
 }
 
-/// Dispatches one local Agent while preserving the exact prepared cwd.
-pub(crate) fn run_agent_turn(
-    agent_kind: AgentKind,
-    prompt: &str,
-    execution_directory: &Path,
-    config: AgentExecutionConfig<'_>,
-    caches: AgentRuntimeCaches,
-    session_id: Option<&str>,
-    cancelled: &AtomicBool,
-) -> Result<AgentSessionRunOutput, AppError> {
-    match agent_kind {
-        AgentKind::Codex => SystemCodexAdapter::new(caches.codex)
-            .run_session_turn_with_config_cancellable(
-                prompt,
-                execution_directory,
-                config,
-                session_id,
-                cancelled,
-            ),
-        AgentKind::Claude => SystemClaudeAdapter::new(caches.claude)
-            .run_session_turn_with_config_cancellable(
-                prompt,
-                execution_directory,
-                config,
-                session_id,
-                cancelled,
-            ),
-        AgentKind::OpenCode => SystemOpenCodeAdapter.run_session_turn_with_config_cancellable(
-            prompt,
-            execution_directory,
-            config,
-            session_id,
-            cancelled,
-        ),
-        AgentKind::WorkBuddy => SystemWorkBuddyAdapter.run_session_turn_with_config_cancellable(
-            prompt,
-            execution_directory,
-            config,
-            session_id,
-            cancelled,
-        ),
-    }
-}
-
-/// Checks executable and authentication availability without loading or overriding model settings.
-pub(crate) fn check_local_agent_login(
-    agent_kind: AgentKind,
-    caches: &AgentRuntimeCaches,
-) -> Result<crate::domain::agent_status::AgentLoginStatus, AppError> {
-    match agent_kind {
-        AgentKind::Codex => SystemCodexAdapter::new(caches.codex.clone()).check_login(),
-        AgentKind::Claude => SystemClaudeAdapter::new(caches.claude.clone()).check_login(),
-        AgentKind::OpenCode => SystemOpenCodeAdapter.check_login(),
-        AgentKind::WorkBuddy => SystemWorkBuddyAdapter.check_login(),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::run_benchmark_agent_with;
-    use crate::adapters::agent::{AgentSessionRunOutput, AgentTurnOutcome};
-    use crate::domain::agent_kind::AgentKind;
-    use crate::domain::agent_run::{AgentRunMetricsCollector, AgentRunOutput};
-    use crate::domain::benchmark_task::BenchmarkAgentInvocation;
-    use crate::error::AppError;
+    use crate::errors::AppError;
+    use crate::libs::agent::{AgentSessionRunOutput, AgentTurnOutcome};
+    use crate::models::domain::agent_kind::AgentKind;
+    use crate::models::domain::agent_run::{AgentRunMetricsCollector, AgentRunOutput};
+    use crate::models::domain::benchmark_task::BenchmarkAgentInvocation;
     use std::path::PathBuf;
-    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::time::Duration;
 
     #[test]

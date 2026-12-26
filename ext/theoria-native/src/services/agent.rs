@@ -1,28 +1,14 @@
-use crate::adapters::agent::AgentStatusAdapter;
-use crate::domain::agent_status::{AgentInitStatus, AgentLoginStatus, AgentRuntimeConfig};
-use crate::error::AppError;
-
-/// Checks only installation and authentication so periodic polling never loads model settings.
-pub(crate) fn check_agent_login(
-    adapter: &impl AgentStatusAdapter,
-) -> Result<AgentLoginStatus, AppError> {
-    adapter.check_login()
-}
-
-/// Loads the effective runtime configuration without repeating an authentication probe.
-pub(crate) fn load_agent_runtime_config(
-    adapter: &impl AgentStatusAdapter,
-) -> Result<AgentRuntimeConfig, AppError> {
-    adapter.load_runtime_config()
-}
+use crate::errors::AppError;
+use crate::libs::agent::AgentStatusAdapter;
+use crate::models::domain::agent_status::{AgentInitStatus, AgentRuntimeConfig};
 
 /// Composes the complete first-load snapshot while avoiding configuration IO for logged-out agents.
 pub(crate) fn check_agent_init_status(
-    adapter: &impl AgentStatusAdapter,
+    adapter: &dyn AgentStatusAdapter,
 ) -> Result<AgentInitStatus, AppError> {
-    let login = check_agent_login(adapter)?;
+    let login = adapter.check_login()?;
     let config = if login.logged_in {
-        load_agent_runtime_config(adapter)?
+        adapter.load_runtime_config()?
     } else {
         AgentRuntimeConfig::default()
     };
@@ -32,10 +18,10 @@ pub(crate) fn check_agent_init_status(
 
 #[cfg(test)]
 mod tests {
-    use super::{check_agent_init_status, check_agent_login};
-    use crate::adapters::agent::AgentStatusAdapter;
-    use crate::domain::agent_status::{AgentLoginStatus, AgentRuntimeConfig};
-    use crate::error::AppError;
+    use super::check_agent_init_status;
+    use crate::errors::AppError;
+    use crate::libs::agent::AgentStatusAdapter;
+    use crate::models::domain::agent_status::{AgentLoginStatus, AgentRuntimeConfig};
 
     struct LoggedInStatusAdapter;
 
@@ -70,15 +56,6 @@ mod tests {
         fn load_runtime_config(&self) -> Result<AgentRuntimeConfig, AppError> {
             Err(AppError::CodexProtocolFailed)
         }
-    }
-
-    #[test]
-    fn login_checks_do_not_load_runtime_configuration() {
-        let login = check_agent_login(&LoggedOutStatusAdapter)
-            .expect("login probe should not request runtime configuration");
-
-        assert!(login.installed);
-        assert!(!login.logged_in);
     }
 
     #[test]
