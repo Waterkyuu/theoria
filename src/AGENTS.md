@@ -29,7 +29,7 @@ Keep types used by only one file beside their owner.
 ## Commands
 
 Use Bun for package management, linting and formatting. Run `bun install` after
-dependency changes, `bun run dev` for local development and `bun fmt src` to format.
+dependency changes, `bun run dev` for local development and `bun run format` to format.
 Run these commands from the repository root in order before committing frontend work.
 Fix failures caused by your changes.
 
@@ -150,7 +150,8 @@ if (canAccess(user)) {
 Use NSH native Tailwind CSS 4 utilities through `class` and `classList`. Follow
 `reference/typescript/tailwindcss.md`. Use semantic tokens, NSH icons and the
 existing desktop density. Keep layouts responsive down to the minimum window
-size. Use NSH primitives for missing controls.
+size. Check the generated NSH declarations for a built-in component before implementing
+custom behavior. Use NSH primitives for missing controls.
 
 ### Components
 
@@ -160,7 +161,7 @@ up subscriptions with the owner that created them.
 
 ### i18n
 
-1. Do not hardcode any user-visible text. Use `tr` for English and Simplified Chinese labels.
+1. Do not hardcode any user-visible text. Use `t` from `nsh/i18n` with matching keys in `locales/en.json` and `locales/zh-CN.json`. Use named placeholders such as `%{name}` for dynamic values.
 
 ### Constants
 
