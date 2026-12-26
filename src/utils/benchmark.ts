@@ -1,4 +1,4 @@
-import type { Case } from "../types/benchmark";
+import type { Case } from "~/types/benchmark";
 
 /**
  * External runners provide their own grading criteria.

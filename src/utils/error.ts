@@ -1,4 +1,4 @@
-import { notify } from "../stores/desktop";
+import { notify } from "~/stores/desktop";
 
 /**
  * Native failures contain the localized DisplayError message.

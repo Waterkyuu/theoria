@@ -1,4 +1,4 @@
-import type { AGENTS } from "../constants/agents";
+import type { AGENTS } from "~/constants/agents";
 
 type Kind = keyof typeof AGENTS;
 type Status =

@@ -1,6 +1,6 @@
 import { queryClient } from "~/queries/client";
 import { type Accessor, batch, context, signal } from "nsh";
-import type { Page, Workspace } from "../types/navigation";
+import type { Page, Workspace } from "~/types/navigation";
 
 const page = signal<Page>({ name: "compose" });
 const workspace = signal<string | null>(null);

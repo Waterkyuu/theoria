@@ -1,8 +1,8 @@
 import { computed, effect, keymap, resource, signal } from "nsh";
 import { Work } from "theoria-native";
-import { report } from "../utils/error";
-import { AGENTS } from "../constants/agents";
-import type { Kind, Probe } from "../types/work";
+import { report } from "~/utils/error";
+import { AGENTS } from "~/constants/agents";
+import type { Kind, Probe } from "~/types/work";
 
 const AGENT_KINDS = Object.keys(AGENTS) as Kind[];
 

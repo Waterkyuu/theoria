@@ -1,4 +1,4 @@
-import { language } from "../stores/desktop";
+import { language } from "~/stores/desktop";
 
 /**
  * Read the active language inside reactive text bindings.
