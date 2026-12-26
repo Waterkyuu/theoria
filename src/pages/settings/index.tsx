@@ -9,9 +9,9 @@ import {
 	View,
 } from "nsh";
 import { Desktop } from "theoria-native";
-import { Header, Heading } from "../../components/ui/controls";
-import { language } from "../../stores/desktop";
-import { tr } from "../../utils/i18n";
+import { Header, Heading } from "~/components/ui/controls";
+import { language } from "~/stores/desktop";
+import { tr } from "~/utils/i18n";
 import { Preference } from "./components/preference";
 
 const APPEARANCE = "theoria.appearance";

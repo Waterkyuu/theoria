@@ -7,11 +7,11 @@ import {
 	Field,
 	Header,
 	Heading,
-} from "../../../components/ui/controls";
-import { refresh } from "../../../stores/desktop";
-import { report } from "../../../utils/error";
-import { tr } from "../../../utils/i18n";
-import type { Editor } from "../../../types/skill";
+} from "~/components/ui/controls";
+import { refresh } from "~/stores/desktop";
+import { report } from "~/utils/error";
+import { tr } from "~/utils/i18n";
+import type { Editor } from "~/types/skill";
 
 /**
  * Save the whole snapshot so switching tabs or editing Markdown never drops binary files.

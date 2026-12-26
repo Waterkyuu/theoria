@@ -3,7 +3,7 @@ import { Menu } from "nsh/desktop";
 import { Button } from "nsh/base";
 import { Icon } from "nsh-icon";
 import { ChevronDown } from "nsh-icon-lucide";
-import { report } from "../../../utils/error";
+import { report } from "~/utils/error";
 
 type PreferenceProps = {
 	/** Setting name. */

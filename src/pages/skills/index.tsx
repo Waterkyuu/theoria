@@ -6,19 +6,19 @@ import { FileDialog } from "nsh/desktop";
 import { Icon } from "nsh-icon";
 import { Check, Plus, Puzzle, RefreshCw, Trash2 } from "nsh-icon-lucide";
 import { type LibrarySkill, Skills } from "theoria-native";
-import { Modal } from "../../components/ui/modal";
+import { Modal } from "~/components/ui/modal";
 import {
 	Action,
 	Caption,
 	Field,
 	Header,
 	Heading,
-} from "../../components/ui/controls";
-import { refresh, Workspaces } from "../../stores/desktop";
-import { report } from "../../utils/error";
-import { tr } from "../../utils/i18n";
+} from "~/components/ui/controls";
+import { refresh, Workspaces } from "~/stores/desktop";
+import { report } from "~/utils/error";
+import { tr } from "~/utils/i18n";
 import { SkillEditor } from "./components/skill-editor";
-import type { Document, Editor } from "../../types/skill";
+import type { Document, Editor } from "~/types/skill";
 
 type Panel = "add" | "create" | "git" | null;
 const PAGE_SIZE = 8;

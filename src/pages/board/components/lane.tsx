@@ -8,9 +8,9 @@ import {
 } from "nsh";
 import { Icon } from "nsh-icon";
 import { Clock, GripVertical } from "nsh-icon-lucide";
-import { tr } from "../../../utils/i18n";
-import { AGENTS } from "../../../constants/agents";
-import type { Activity, Status } from "../../../types/board";
+import { tr } from "~/utils/i18n";
+import { AGENTS } from "~/constants/agents";
+import type { Activity, Status } from "~/types/board";
 
 type LaneProps = {
 	/** Persisted status key. */
