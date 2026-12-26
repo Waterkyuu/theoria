@@ -1,13 +1,6 @@
-import {
-	batch,
-	computed,
-	effect,
-	resource,
-	Scroll,
-	signal,
-	Text,
-	View,
-} from "nsh";
+import { useQuery } from "~/hooks/use-query";
+import { skillLibrary } from "~/queries/skill";
+import { batch, computed, Scroll, signal, Text, View } from "nsh";
 import { AlertDialog, Button, Checkbox, Input, Popover } from "nsh/base";
 import { FileDialog } from "nsh/desktop";
 import { Icon } from "nsh-icon";
@@ -21,7 +14,7 @@ import {
 	Header,
 	Heading,
 } from "../../components/ui/controls";
-import { refresh, revision, Workspaces } from "../../stores/desktop";
+import { refresh, Workspaces } from "../../stores/desktop";
 import { report } from "../../utils/error";
 import { tr } from "../../utils/i18n";
 import { SkillEditor } from "./components/skill-editor";
@@ -41,10 +34,7 @@ const SkillLibrary = () => {
 	const filter = signal("all");
 	const selected = signal<string[]>([]);
 	const page = signal(0);
-	const library = resource(revision, () => Skills.list(), { initialValue: [] });
-	effect(() => {
-		if (library.error()) report(library.error());
-	});
+	const library = useQuery(skillLibrary);
 	const labels = (): Record<string, string> => ({
 		all: tr("All", "全部"),
 		mounted: tr("Mounted", "已挂载"),
@@ -56,7 +46,7 @@ const SkillLibrary = () => {
 		const needle = query().trim().toLowerCase();
 		const key = filter();
 		const names = labels();
-		return library().filter(
+		return (library().data ?? []).filter(
 			(row) =>
 				(key === "all" ||
 					key === row.source ||
@@ -72,7 +62,7 @@ const SkillLibrary = () => {
 		rows().slice(current() * PAGE_SIZE, (current() + 1) * PAGE_SIZE),
 	);
 	const managed = computed(() =>
-		library().find((row) => row.id === managing()),
+		library().data?.find((row) => row.id === managing()),
 	);
 	const toggle = (ids: string[], checked: boolean) =>
 		selected.update((old) =>
@@ -349,7 +339,7 @@ const SkillLibrary = () => {
 										<View class="h-24 justify-center items-center">
 											<Caption
 												text={
-													library.loading()
+													library().isPending
 														? tr("Loading…", "加载中…")
 														: tr("No matching skills", "没有匹配的技能")
 												}

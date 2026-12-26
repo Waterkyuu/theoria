@@ -23,3 +23,34 @@ test("a skill created in TSX reopens from the native library with its manifest",
 	await app.waitFor("id:skill-content");
 	expect(app.value("id:skill-content")).toContain("Summarize the diff.");
 });
+
+test("returning to a fresh skill library reuses the native list", async () => {
+	let reads = 0;
+	const app = await open("../../test-app.tsx", {
+		platform: "macos",
+		modules: {
+			"theoria-native": {
+				"Skills.list": () => {
+					reads++;
+					return [
+						{
+							id: "review",
+							name: "Test review",
+							folder: "review",
+							description: "Review changes",
+							source: "platform",
+							mounts: [],
+						},
+					];
+				},
+			},
+		},
+	});
+	await app.press("text:Skill Library");
+	await app.waitFor("id:skills-table >> text:Test review");
+	await app.press("text:App settings");
+	await app.waitFor("text:Theme");
+	await app.press("text:Skill Library");
+	await app.waitFor("id:skills-table >> text:Test review");
+	expect(reads).toBe(1);
+});

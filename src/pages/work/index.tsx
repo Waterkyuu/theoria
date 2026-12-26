@@ -1,24 +1,11 @@
-import {
-	computed,
-	effect,
-	resource,
-	Scroll,
-	signal,
-	Text,
-	View,
-	windowSize,
-} from "nsh";
+import { useQuery } from "~/hooks/use-query";
+import { taskSkills } from "~/queries/skill";
+import { computed, Scroll, signal, Text, View, windowSize } from "nsh";
 import { Button, Input } from "nsh/base";
 import { Icon } from "nsh-icon";
 import { ChevronDown, CircleCheck, Puzzle, ShieldCheck } from "nsh-icon-lucide";
 import { Work } from "theoria-native";
-import {
-	go,
-	refresh,
-	revision,
-	Workspaces,
-	workspace,
-} from "../../stores/desktop";
+import { go, refresh, Workspaces, workspace } from "../../stores/desktop";
 import { Header } from "../../components/ui/controls";
 import { report } from "../../utils/error";
 import { tr } from "../../utils/i18n";
@@ -26,7 +13,7 @@ import { AgentList, Environment, Send } from "../../components/work-controls";
 import { useAgentMenu } from "../../hooks/use-agent-menu";
 import { AGENTS } from "../../constants/agents";
 import { toggle } from "../../utils/selection";
-import { type Kind, type Skill } from "../../types/work";
+import { type Kind } from "../../types/work";
 import { Permission } from "./components/permission";
 
 /**
@@ -45,20 +32,14 @@ const Compose = () => {
 		() =>
 			spaces().find((space) => space.id === workspace())?.name ?? workspace(),
 	);
-	const skills = resource(
-		() => [workspace(), revision()] as const,
-		async ([scope]) => (await Work.skills(scope)) as Skill[],
-	);
+	const skills = useQuery(() => taskSkills(workspace()));
 	const chosen = signal<string[]>([]);
 	const count = computed(() =>
-		workspace() ? (skills()?.length ?? 0) : chosen().length,
+		workspace() ? (skills().data?.length ?? 0) : chosen().length,
 	);
 	const disabled = computed(
 		() => busy() || !prompt().trim() || selected().length === 0,
 	);
-	effect(() => {
-		if (skills.error()) report(skills.error());
-	});
 	/**
 	 * Remove the slash that invoked the chooser without stripping path separators.
 	 *
@@ -113,19 +94,21 @@ const Compose = () => {
 					<If when={menu() === "skills"}>
 						<View class="ml-16 w-64 rounded-lg border border-border bg-background p-2 shadow-lg">
 							<If
-								when={skills()?.length}
+								when={skills().data?.length}
 								else={
 									<Text class="p-2 text-xs text-muted-foreground">
-										{skills.loading()
+										{skills().isPending
 											? tr("Loading…", "加载中…")
 											: tr("No skills are available", "暂无可用技能")}
 									</Text>
 								}
 							>
 								<Scroll
-									style={{ height: Math.min(4, skills()?.length ?? 0) * 64 }}
+									style={{
+										height: Math.min(4, skills().data?.length ?? 0) * 64,
+									}}
 								>
-									<Each of={skills()} key={(skill) => skill.id}>
+									<Each of={skills().data} key={(skill) => skill.id}>
 										{(skill) => (
 											<Button
 												disabled={!!workspace()}
