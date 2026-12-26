@@ -42,7 +42,7 @@ Look for patterns such as:
 - Follow all applicable `AGENTS.md`, `CONTRIBUTING.md`, and repository-specific conventions.
 - Confirm that relevant behavior is covered by tests before modifying code. Add a focused
   regression test when necessary.
-- Run the Rust checks in `src/AGENTS.md` from the repository root with `RUST_TEST_THREADS=2`.
+- Run the frontend checks in `src/AGENTS.md` and the Rust checks in `ext/AGENTS.md` from the repository root with `RUST_TEST_THREADS=2`.
 - If no high-confidence, low-risk improvement is available, leave the working tree unchanged.
 - Do not modify anything under `.github/workflows/` or `.github/codex/`.
 - Do not commit or push. The workflow handles those operations.

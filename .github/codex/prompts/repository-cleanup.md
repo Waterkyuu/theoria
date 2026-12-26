@@ -4,8 +4,8 @@ Audit this repository for genuinely unused or redundant tracked files, imports, 
 dependencies, tests, configuration, and assets. Make a change only when the evidence is strong
 and the cleanup preserves behavior.
 
-Follow `AGENTS.md` and `src/AGENTS.md`. Confirm each removal with repository-wide search and
-Rust-aware checks or dependency analysis. Account for NSH component registration, native window
+Follow `AGENTS.md`, `src/AGENTS.md` and `ext/AGENTS.md`. Confirm each removal with repository-wide search and
+TypeScript and Rust checks or dependency analysis. Account for NSH component registration, native window
 events, conditional compilation, feature flags, build scripts, public exports, tests, generated
 or vendored files, platform-specific code, localization resources, and assets loaded at runtime.
 If usage is uncertain, leave the item unchanged.

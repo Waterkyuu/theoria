@@ -133,6 +133,18 @@ jobs:
           printf '%s\n' "${changed_files}"
           echo "has-changes=true" >> "${GITHUB_OUTPUT}"
 
+      - name: Set up Bun
+        if: steps.changes.outputs.has-changes == 'true'
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.5.0"
+
+      - name: Set up Native Shell
+        if: steps.changes.outputs.has-changes == 'true'
+        uses: native-shell/setup-nsh@v1
+        with:
+          version: "0.11.0"
+
       - name: Validate native desktop
         if: steps.changes.outputs.has-changes == 'true'
         run: |
@@ -140,7 +152,10 @@ jobs:
           cargo clippy --locked --all-targets --all-features -- -D warnings
           cargo test --locked --all-features
           cargo check --locked --all-targets --all-features
-          cargo build --locked --bin Theoria
+          bun install
+          bun run check
+          bun run test
+          bun run build
 
       - name: Commit and open draft pull request
         if: steps.changes.outputs.has-changes == 'true'
