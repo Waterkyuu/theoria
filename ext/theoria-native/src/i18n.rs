@@ -1,16 +1,16 @@
 use nsh_core::{i18n::Translations, platform::Locale};
 use std::sync::{
+    self,
     atomic::{AtomicBool, Ordering},
-    LazyLock,
 };
 
 // Tokio workers persist errors outside the NSH surface where t! reads its globals.
-pub(crate) static ERRORS: LazyLock<Translations> = LazyLock::new(|| {
+pub(crate) static ERRORS: sync::LazyLock<Translations> = sync::LazyLock::new(|| {
     Translations::from_json(concat!(
         r#"{"en":"#,
-        include_str!("../../../locales/errors.en.json"),
+        include_str!("../i18n/locales/errors.en.json"),
         r#","zh-CN":"#,
-        include_str!("../../../locales/errors.zh-CN.json"),
+        include_str!("../i18n/locales/errors.zh-CN.json"),
         "}"
     ))
     .expect("Embedded NSH error catalogs must map translation keys to strings")

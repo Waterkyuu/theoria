@@ -189,16 +189,15 @@ mod tests {
     #[test]
     fn native_error_catalogs_have_matching_nonempty_translations() {
         let english: std::collections::BTreeMap<String, String> =
-            serde_json::from_str(include_str!("../../../locales/errors.en.json"))
+            serde_json::from_str(include_str!("../i18n/locales/errors.en.json"))
                 .expect("Valid error catalog");
         let chinese: std::collections::BTreeMap<String, String> =
-            serde_json::from_str(include_str!("../../../locales/errors.zh-CN.json"))
+            serde_json::from_str(include_str!("../i18n/locales/errors.zh-CN.json"))
                 .expect("Valid error catalog");
         assert!(english.keys().eq(chinese.keys()));
-        assert!(english
-            .values()
-            .chain(chinese.values())
-            .all(|text| !text.is_empty()));
+        for text in english.values().chain(chinese.values()) {
+            assert!(!text.is_empty());
+        }
     }
 
     #[test]
@@ -225,10 +224,7 @@ mod tests {
         );
 
         assert_eq!(error.code, "BENCHMARK_VALIDATION_FAILED");
-        assert_eq!(
-            serde_json::to_value(error).expect("Display error should serialize")["details"]
-                ["issues"][0]["field"],
-            "cases.2.prompt"
-        );
+        let value = serde_json::to_value(error).expect("Display error should serialize");
+        assert_eq!(value["details"]["issues"][0]["field"], "cases.2.prompt");
     }
 }
