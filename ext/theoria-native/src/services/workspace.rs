@@ -1,9 +1,9 @@
-use crate::domain::workspace::{Workspace, WorkspaceSourceKind};
-use crate::error::AppError;
+use crate::errors::AppError;
+use crate::models::domain::workspace::{Workspace, WorkspaceSourceKind};
+use crate::now_ms;
 use crate::repositories::workspace::WorkspaceRepository;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 static WORKSPACE_ID_SEQUENCE: AtomicU64 = AtomicU64::new(1);
 
@@ -34,17 +34,17 @@ impl WorkspaceService {
         let name = validate_workspace_name(name)?;
         let source_path = tokio::fs::canonicalize(source_path)
             .await
-            .map_err(|_| AppError::InvalidWorkspace)?;
+            .map_err(|error| AppError::InvalidWorkspace.with_source(error))?;
         let metadata = tokio::fs::metadata(&source_path)
             .await
-            .map_err(|_| AppError::InvalidWorkspace)?;
+            .map_err(|error| AppError::InvalidWorkspace.with_source(error))?;
         if !metadata.is_dir() {
             return Err(AppError::InvalidWorkspace);
         }
-        let created_at_ms = current_time_ms()?;
+        let created_at_ms = now_ms()?;
 
         self.repository
-            .create(crate::domain::workspace::NewWorkspace {
+            .create(crate::models::domain::workspace::NewWorkspace {
                 id: format!(
                     "workspace-{created_at_ms}-{}",
                     WORKSPACE_ID_SEQUENCE.fetch_add(1, Ordering::Relaxed)
@@ -55,13 +55,13 @@ impl WorkspaceService {
                 created_at_ms,
             })
             .await
-            .map_err(|_| AppError::WorkspaceDatabaseFailed)
+            .map_err(|error| AppError::WorkspaceDatabaseFailed.with_source(error))
     }
 
     /// Creates an empty managed template owned by Theoria.
     pub(crate) async fn create_managed(&self, name: String) -> Result<Workspace, AppError> {
         let name = validate_workspace_name(name)?;
-        let created_at_ms = current_time_ms()?;
+        let created_at_ms = now_ms()?;
         let id = format!(
             "workspace-{created_at_ms}-{}",
             WORKSPACE_ID_SEQUENCE.fetch_add(1, Ordering::Relaxed)
@@ -70,10 +70,10 @@ impl WorkspaceService {
         let source_path = workspace_directory.join("files");
         tokio::fs::create_dir_all(&source_path)
             .await
-            .map_err(|_| AppError::WorkspaceFilesystemFailed)?;
+            .map_err(|error| AppError::WorkspaceFilesystemFailed.with_source(error))?;
         let workspace = self
             .repository
-            .create(crate::domain::workspace::NewWorkspace {
+            .create(crate::models::domain::workspace::NewWorkspace {
                 id,
                 name,
                 source_kind: WorkspaceSourceKind::Managed,
@@ -86,10 +86,19 @@ impl WorkspaceService {
             Err(_) => {
                 tokio::fs::remove_dir_all(workspace_directory)
                     .await
-                    .map_err(|_| AppError::WorkspaceFilesystemFailed)?;
+                    .map_err(|error| AppError::WorkspaceFilesystemFailed.with_source(error))?;
                 Err(AppError::WorkspaceDatabaseFailed)
             }
         }
+    }
+
+    /// Loads the registration used by folder actions.
+    pub(crate) async fn get(&self, id: &str) -> Result<Workspace, AppError> {
+        self.repository
+            .find(id)
+            .await
+            .map_err(|error| AppError::WorkspaceDatabaseFailed.with_source(error))?
+            .ok_or(AppError::InvalidWorkspace)
     }
 
     /// Lists persisted Workspace inputs in sidebar order.
@@ -97,7 +106,7 @@ impl WorkspaceService {
         self.repository
             .list()
             .await
-            .map_err(|_| AppError::WorkspaceDatabaseFailed)
+            .map_err(|error| AppError::WorkspaceDatabaseFailed.with_source(error))
     }
 
     /// Sets the Workspace pin timestamp used for persisted sidebar ordering.
@@ -106,15 +115,11 @@ impl WorkspaceService {
         workspace_id: &str,
         is_pinned: bool,
     ) -> Result<Workspace, AppError> {
-        let pinned_at_ms = if is_pinned {
-            Some(current_time_ms()?)
-        } else {
-            None
-        };
+        let pinned_at_ms = if is_pinned { Some(now_ms()?) } else { None };
         self.repository
             .set_pin(workspace_id, pinned_at_ms)
             .await
-            .map_err(|_| AppError::WorkspaceDatabaseFailed)
+            .map_err(|error| AppError::WorkspaceDatabaseFailed.with_source(error))
     }
 
     /// Validates and persists a user-visible Workspace name.
@@ -125,9 +130,9 @@ impl WorkspaceService {
     ) -> Result<Workspace, AppError> {
         let name = validate_workspace_name(name)?;
         self.repository
-            .rename(workspace_id, &name, current_time_ms()?)
+            .rename(workspace_id, &name, now_ms()?)
             .await
-            .map_err(|_| AppError::WorkspaceDatabaseFailed)
+            .map_err(|error| AppError::WorkspaceDatabaseFailed.with_source(error))
     }
 }
 
@@ -140,21 +145,12 @@ fn validate_workspace_name(name: String) -> Result<String, AppError> {
     Ok(name.to_string())
 }
 
-/// Returns a positive Unix millisecond timestamp suitable for persisted ordering.
-fn current_time_ms() -> Result<i64, AppError> {
-    let milliseconds = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_err(|_| AppError::WorkspaceFilesystemFailed)?
-        .as_millis();
-    i64::try_from(milliseconds).map_err(|_| AppError::WorkspaceFilesystemFailed)
-}
-
 #[cfg(test)]
 mod tests {
     use super::WorkspaceService;
     use crate::db::connection::connect_sqlite;
     use crate::db::migration::Migrator;
-    use crate::domain::workspace::WorkspaceSourceKind;
+    use crate::models::domain::workspace::WorkspaceSourceKind;
     use crate::repositories::workspace::WorkspaceRepository;
     use sea_orm_migration::MigratorTrait;
     use std::sync::atomic::{AtomicU64, Ordering};
@@ -222,13 +218,13 @@ mod tests {
 
             assert_eq!(
                 service.register_external("   ".to_string(), external).await,
-                Err(crate::error::AppError::InvalidWorkspace)
+                Err(crate::errors::AppError::InvalidWorkspace)
             );
             assert_eq!(
                 service
                     .register_external("Missing".to_string(), root.join("missing"))
                     .await,
-                Err(crate::error::AppError::InvalidWorkspace)
+                Err(crate::errors::AppError::InvalidWorkspace)
             );
 
             database.close().await.expect("database should close");
@@ -248,9 +244,11 @@ mod tests {
 
             assert_eq!(workspace.source_kind, WorkspaceSourceKind::Managed);
             assert!(workspace.source_path.is_dir());
-            assert!(workspace
-                .source_path
-                .starts_with(root.join("app-data/workspaces")));
+            assert!(
+                workspace
+                    .source_path
+                    .starts_with(root.join("app-data/workspaces"))
+            );
             assert!(workspace.source_path.ends_with("files"));
 
             database.close().await.expect("database should close");

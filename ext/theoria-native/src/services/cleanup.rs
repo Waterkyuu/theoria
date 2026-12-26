@@ -1,6 +1,6 @@
-use crate::domain::task::{TaskKind, TaskStatus};
-use crate::domain::workspace::WorkspaceSourceKind;
-use crate::error::AppError;
+use crate::errors::AppError;
+use crate::models::domain::task::{TaskKind, TaskStatus};
+use crate::models::domain::workspace::WorkspaceSourceKind;
 use crate::repositories::task::TaskRepository;
 use crate::repositories::workspace::WorkspaceRepository;
 use crate::services::snapshot::SnapshotService;
@@ -51,48 +51,50 @@ impl WorkspaceCleanupService {
     pub(crate) async fn remove_workspace(
         &self,
         workspace_id: &str,
-        managed_files_confirmed: bool,
+        confirmation: &str,
     ) -> Result<(), AppError> {
-        let workspace = match self
+        let Some(workspace) = self
             .workspace_repository
-            .list()
+            .find(workspace_id)
             .await
-            .map_err(|_| AppError::WorkspaceDatabaseFailed)?
-            .into_iter()
-            .find(|workspace| workspace.id == workspace_id)
-        {
-            Some(workspace) => workspace,
-            None => return Ok(()),
+            .map_err(|error| AppError::WorkspaceDatabaseFailed.with_source(error))?
+        else {
+            return Ok(());
         };
-        if workspace.source_kind == WorkspaceSourceKind::Managed && !managed_files_confirmed {
-            return Err(AppError::InvalidWorkspace);
-        }
+        let managed_directory = if workspace.source_kind == WorkspaceSourceKind::Managed {
+            if workspace.name != confirmation {
+                return Err(AppError::InvalidWorkspace);
+            }
+            let directory = self
+                .app_data_directory
+                .join("workspaces")
+                .join(workspace_id);
+            if workspace.source_path != directory.join("files") {
+                return Err(AppError::WorkspaceFilesystemFailed);
+            }
+            Some(directory)
+        } else {
+            None
+        };
         let tasks = self
             .task_repository
             .list(Some(workspace_id))
             .await
-            .map_err(|_| AppError::WorkspaceDatabaseFailed)?;
+            .map_err(|error| AppError::WorkspaceDatabaseFailed.with_source(error))?;
         for task in tasks {
             self.task_cleanup_service.delete_task(&task.id).await?;
         }
-        if workspace.source_kind == WorkspaceSourceKind::Managed {
-            let managed_directory = self
-                .app_data_directory
-                .join("workspaces")
-                .join(workspace_id);
-            if workspace.source_path != managed_directory.join("files") {
-                return Err(AppError::WorkspaceFilesystemFailed);
-            }
+        if let Some(managed_directory) = managed_directory {
             match tokio::fs::remove_dir_all(&managed_directory).await {
                 Ok(()) => {}
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-                Err(_) => return Err(AppError::WorkspaceFilesystemFailed),
+                Err(error) => return Err(AppError::WorkspaceFilesystemFailed.with_source(error)),
             }
         }
         self.workspace_repository
             .delete(workspace_id)
             .await
-            .map_err(|_| AppError::WorkspaceDatabaseFailed)
+            .map_err(|error| AppError::WorkspaceDatabaseFailed.with_source(error))
     }
 }
 
@@ -116,7 +118,7 @@ impl TaskCleanupService {
             .repository
             .header(task_id)
             .await
-            .map_err(|_| AppError::TaskDatabaseFailed)?
+            .map_err(|error| AppError::TaskDatabaseFailed.with_source(error))?
         else {
             return Ok(());
         };
@@ -136,7 +138,7 @@ impl TaskCleanupService {
         self.repository
             .delete(task_id)
             .await
-            .map_err(|_| AppError::TaskDatabaseFailed)
+            .map_err(|error| AppError::TaskDatabaseFailed.with_source(error))
     }
 }
 
@@ -145,12 +147,12 @@ mod tests {
     use super::{TaskCleanupService, WorkspaceCleanupService};
     use crate::db::connection::connect_sqlite;
     use crate::db::migration::Migrator;
-    use crate::domain::agent_kind::AgentKind;
-    use crate::domain::skill::{NewSkill, SkillSourceType};
-    use crate::domain::task::{
+    use crate::models::domain::agent_kind::AgentKind;
+    use crate::models::domain::skill::{NewSkill, SkillSourceType};
+    use crate::models::domain::task::{
         Task, TaskAgent, TaskAgentResult, TaskDetail, TaskPermissions, TaskSkill, TaskStatus,
     };
-    use crate::domain::workspace::{NewWorkspace, WorkspaceSourceKind};
+    use crate::models::domain::workspace::{NewWorkspace, WorkspaceSourceKind};
     use crate::models::task as task_model;
     use crate::repositories::skill::SkillRepository;
     use crate::repositories::task::TaskRepository;
@@ -175,7 +177,7 @@ mod tests {
             prompt: "Remove files".to_string(),
             baseline_relative_path: format!("task-runs/{id}/baseline"),
             task: Task {
-                kind: crate::domain::task::TaskKind::Work,
+                kind: crate::models::domain::task::TaskKind::Work,
                 id: id.to_string(),
                 workspace_id: workspace_id.map(str::to_string),
                 title: "Cleanup".to_string(),
@@ -199,8 +201,8 @@ mod tests {
                 updated_at_ms: created_at_ms,
             }],
             permissions: TaskPermissions {
-                file_access: "allow_edits".to_string(),
-                command_execution: "ask".to_string(),
+                file_access: crate::models::domain::task::FileAccess::AllowEdits,
+                command_execution: crate::models::domain::task::CommandExecution::Ask,
             },
             skills: vec![TaskSkill {
                 folder_name: "cleanup".to_string(),
@@ -393,11 +395,11 @@ mod tests {
             );
 
             service
-                .remove_workspace("workspace-external", false)
+                .remove_workspace("workspace-external", "")
                 .await
                 .expect("external Workspace should remove");
             service
-                .remove_workspace("workspace-external", false)
+                .remove_workspace("workspace-external", "")
                 .await
                 .expect("removal should be idempotent");
 
@@ -406,17 +408,21 @@ mod tests {
                 "preserve"
             );
             assert!(workspace_repository.list().await.unwrap().is_empty());
-            assert!(task_repository
-                .get("workspace-task")
-                .await
-                .unwrap()
-                .is_none());
+            assert!(
+                task_repository
+                    .get("workspace-task")
+                    .await
+                    .unwrap()
+                    .is_none()
+            );
             assert!(!task_root.exists());
-            assert!(skill_repository
-                .list_for_workspace("workspace-external")
-                .await
-                .unwrap()
-                .is_empty());
+            assert!(
+                skill_repository
+                    .list_for_workspace("workspace-external")
+                    .await
+                    .unwrap()
+                    .is_empty()
+            );
             assert_eq!(skill_repository.list().await.unwrap(), vec![skill]);
 
             database.close().await.expect("database should close");
@@ -489,11 +495,19 @@ mod tests {
                 app_data,
             );
 
-            let result = service.remove_workspace("workspace-managed", true).await;
+            assert_eq!(
+                service
+                    .remove_workspace("workspace-managed", "Old Name")
+                    .await,
+                Err(crate::errors::AppError::InvalidWorkspace)
+            );
+            let result = service
+                .remove_workspace("workspace-managed", "Managed")
+                .await;
 
             assert_eq!(
                 result,
-                Err(crate::error::AppError::WorkspaceFilesystemFailed)
+                Err(crate::errors::AppError::WorkspaceFilesystemFailed)
             );
             assert_eq!(workspace_repository.list().await.unwrap().len(), 1);
             assert_eq!(
@@ -591,11 +605,11 @@ mod tests {
                 app_data,
             );
 
-            let first_attempt = service.remove_workspace("workspace-retry", false).await;
+            let first_attempt = service.remove_workspace("workspace-retry", "").await;
 
             assert_eq!(
                 first_attempt,
-                Err(crate::error::AppError::TaskPreparationFailed)
+                Err(crate::errors::AppError::TaskPreparationFailed)
             );
             assert!(task_repository.get("task-clean").await.unwrap().is_none());
             assert!(task_repository.get("task-blocked").await.unwrap().is_some());
@@ -610,21 +624,25 @@ mod tests {
 
             std::fs::remove_file(blocked_root).expect("filesystem failure should be corrected");
             service
-                .remove_workspace("workspace-retry", false)
+                .remove_workspace("workspace-retry", "")
                 .await
                 .expect("retry should finish remaining cleanup");
 
-            assert!(task_repository
-                .list(Some("workspace-retry"))
-                .await
-                .unwrap()
-                .is_empty());
+            assert!(
+                task_repository
+                    .list(Some("workspace-retry"))
+                    .await
+                    .unwrap()
+                    .is_empty()
+            );
             assert!(workspace_repository.list().await.unwrap().is_empty());
-            assert!(skill_repository
-                .list_for_workspace("workspace-retry")
-                .await
-                .unwrap()
-                .is_empty());
+            assert!(
+                skill_repository
+                    .list_for_workspace("workspace-retry")
+                    .await
+                    .unwrap()
+                    .is_empty()
+            );
             assert_eq!(
                 std::fs::read_to_string(source.join("input.txt")).unwrap(),
                 "preserve"
@@ -690,11 +708,13 @@ mod tests {
                 .expect("completed Benchmark Task should delete");
 
             assert!(!task_root.exists());
-            assert!(task_model::Entity::find_by_id("benchmark-history")
-                .one(&database)
-                .await
-                .expect("task query")
-                .is_none());
+            assert!(
+                task_model::Entity::find_by_id("benchmark-history")
+                    .one(&database)
+                    .await
+                    .expect("task query")
+                    .is_none()
+            );
             std::fs::remove_dir_all(root).expect("fixture should be removable");
         });
     }

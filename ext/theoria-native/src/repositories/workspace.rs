@@ -1,4 +1,4 @@
-use crate::domain::workspace::{NewWorkspace, Workspace, WorkspaceSourceKind};
+use crate::models::domain::workspace::{NewWorkspace, Workspace, WorkspaceSourceKind};
 use crate::models::workspace;
 use sea_orm::sea_query::{Expr, ExprTrait};
 use sea_orm::{
@@ -38,6 +38,15 @@ impl WorkspaceRepository {
         .await?;
 
         workspace_from_model(model)
+    }
+
+    /// Looks up a single registration without loading unrelated local paths.
+    pub(crate) async fn find(&self, id: &str) -> Result<Option<Workspace>, DbErr> {
+        workspace::Entity::find_by_id(id)
+            .one(&self.database)
+            .await?
+            .map(workspace_from_model)
+            .transpose()
     }
 
     /// Lists Workspaces with pinned and recently updated inputs first.
@@ -117,7 +126,7 @@ mod tests {
     use super::WorkspaceRepository;
     use crate::db::connection::connect_sqlite;
     use crate::db::migration::Migrator;
-    use crate::domain::workspace::{NewWorkspace, WorkspaceSourceKind};
+    use crate::models::domain::workspace::{NewWorkspace, WorkspaceSourceKind};
     use sea_orm_migration::MigratorTrait;
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicU64, Ordering};
