@@ -39,6 +39,11 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
+      - name: Set up Native Shell
+        uses: native-shell/setup-nsh@v1
+        with:
+          version: "0.11.0"
+
       - name: Test benchmark thresholds
         run: |
           rustc --edition 2021 --test current/.github/scripts/benchmark.rs -o "$RUNNER_TEMP/benchmark-tests"

@@ -13,7 +13,7 @@ type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 #[derive(Clone, Copy)]
 struct Metrics {
-    /// Time spent in cargo build, excluding dependency downloads.
+    /// Time spent building a macOS application package.
     elapsed: Duration,
     /// Size of the release executable without installers.
     bytes: u64,
@@ -52,34 +52,19 @@ fn revision(root: &Path) -> Result<String> {
 }
 
 fn measure(root: &Path, target: &Path) -> Result<Metrics> {
-    let cargo = |args: &[&str]| -> Result<()> {
-        let result = Command::new("cargo")
-            .current_dir(root)
-            .env("CARGO_TARGET_DIR", target)
-            .args(args)
-            .status()?;
-        if !result.success() {
-            return Err(format!("cargo {} failed ({result})", args[0]).into());
-        }
-        Ok(())
-    };
-    cargo(&["fetch", "--locked"])?;
+    let out = target.join("package");
     let start = Instant::now();
-    cargo(&[
-        "build",
-        "--locked",
-        "--release",
-        "--all-features",
-        "--bin",
-        "Theoria",
-    ])?;
+    let result = Command::new("nsh")
+        .current_dir(root)
+        .env("CARGO_TARGET_DIR", target)
+        .args(["package", "--target", "macos", "--out"])
+        .arg(&out)
+        .status()?;
+    if !result.success() {
+        return Err(format!("nsh package failed ({result})").into());
+    }
     let elapsed = start.elapsed();
-    let bytes = fs::metadata(
-        target
-            .join("release")
-            .join(format!("Theoria{}", env::consts::EXE_SUFFIX)),
-    )?
-    .len();
+    let bytes = fs::metadata(out.join("Theoria.app/Contents/MacOS/Theoria"))?.len();
     Ok(Metrics { elapsed, bytes })
 }
 
@@ -107,12 +92,12 @@ fn main() -> Result<ExitCode> {
         revision(&baseline)?,
         revision(&current)?
     );
-    if !current.join("Cargo.toml").try_exists()? {
-        return Err("The current revision must contain a root Cargo.toml".into());
+    if !current.join("nsh.json").try_exists()? {
+        return Err("The current revision must contain nsh.json".into());
     }
-    if !baseline.join("Cargo.toml").try_exists()? {
+    if !baseline.join("nsh.json").try_exists()? {
         publish(&format!(
-            "{title}\nSkipped comparison because the baseline predates the root Cargo.toml."
+            "{title}\nSkipped comparison because the baseline predates NSH packaging."
         ))?;
         return Ok(ExitCode::SUCCESS);
     }
@@ -124,7 +109,7 @@ fn main() -> Result<ExitCode> {
     });
     fs::remove_dir_all(&scratch)?;
     let (table, failed) = measurements?;
-    publish(&format!("{title}\n{table}\n\nOne cold release build per revision on the same runner, with separate empty target directories. Build times exclude dependency downloads. Executable sizes exclude installers."))?;
+    publish(&format!("{title}\n{table}\n\nOne cold release build per revision on the same runner, with separate empty target directories. Build times include package resolution and bundling. Executable sizes exclude installers."))?;
     Ok(if failed {
         ExitCode::FAILURE
     } else {
