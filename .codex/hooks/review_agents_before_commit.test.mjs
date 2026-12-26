@@ -32,7 +32,7 @@ describe("review_agents_before_commit", () => {
 	beforeEach(() => {
 		repository = mkdtempSync(join(tmpdir(), "codex-hook-"));
 		execFileSync("git", ["init", "--quiet", repository]);
-		write("src/AGENTS.md", "RUST_INSTRUCTIONS");
+		write("ext/AGENTS.md", "RUST_INSTRUCTIONS");
 	});
 
 	afterEach(() => {
@@ -40,17 +40,17 @@ describe("review_agents_before_commit", () => {
 	});
 
 	it("loads the Rust review instructions for staged desktop code", () => {
-		stage("src/desktop/mod.rs");
+		stage("ext/theoria-native/src/bridge/desktop.rs");
 		stage("Cargo.toml");
 		const result = runHook("git commit -m 'feat: desktop'");
 		const output = result.hookSpecificOutput;
 		assert.equal(output.permissionDecision, "deny");
-		assert.match(output.additionalContext, /src\/AGENTS\.md/);
+		assert.match(output.additionalContext, /ext\/AGENTS\.md/);
 		assert.match(output.additionalContext, /RUST_INSTRUCTIONS/);
 	});
 
 	it("leaves non-Rust commits alone", () => {
-		stage("src/AGENTS.md");
+		stage("ext/AGENTS.md");
 		stage(".codex/hooks/example.mjs");
 
 		const completed = invokeHook("git commit -m 'chore: hooks'");
@@ -59,17 +59,17 @@ describe("review_agents_before_commit", () => {
 	});
 
 	it("inspects the repository selected by git -C", () => {
-		stage("src/lib.rs");
+		stage("ext/theoria-native/src/lib.rs");
 		const targetRepository = mkdtempSync(join(tmpdir(), "codex-hook-target-"));
 
 		try {
 			execFileSync("git", ["init", "--quiet", targetRepository]);
-			const targetInstructions = join(targetRepository, "src/AGENTS.md");
+			const targetInstructions = join(targetRepository, "ext/AGENTS.md");
 			mkdirSync(dirname(targetInstructions), { recursive: true });
 			writeFileSync(targetInstructions, "TARGET_GUIDANCE", "utf8");
-			const targetFile = join(targetRepository, "src/main.rs");
+			const targetFile = join(targetRepository, "ext/lib.rs");
 			writeFileSync(targetFile, "change", "utf8");
-			execFileSync("git", ["-C", targetRepository, "add", "src/main.rs"]);
+			execFileSync("git", ["-C", targetRepository, "add", "ext/lib.rs"]);
 
 			const result = runHook(
 				`git -C "${targetRepository}" commit -m 'feat: target'`,
@@ -84,15 +84,15 @@ describe("review_agents_before_commit", () => {
 	});
 
 	it("requires the scoped guidance even on a marked retry", () => {
-		stage("tests/storage.rs");
-		rmSync(join(repository, "src/AGENTS.md"));
+		stage("ext/theoria-native/tests/storage.rs");
+		rmSync(join(repository, "ext/AGENTS.md"));
 		const result = runHook("CODEX_AGENTS_REVIEWED=1 git commit -m 'test: storage'");
 		assert.equal(result.hookSpecificOutput.permissionDecision, "deny");
-		assert.match(result.hookSpecificOutput.permissionDecisionReason, /src\/AGENTS\.md/);
+		assert.match(result.hookSpecificOutput.permissionDecisionReason, /ext\/AGENTS\.md/);
 	});
 
 	it("allows a retried commit carrying the review marker", () => {
-		stage("src/main.rs");
+		stage("ext/lib.rs");
 
 		const completed = invokeHook(
 			"CODEX_AGENTS_REVIEWED=1 git commit -m 'feat: desktop'",

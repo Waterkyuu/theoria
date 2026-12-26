@@ -1,5 +1,5 @@
 {
-	"description": "Review src/AGENTS.md before committing staged Rust files.",
+	"description": "Review ext/AGENTS.md before committing staged Rust files.",
 	"hooks": {
 		"PreToolUse": [
 			{

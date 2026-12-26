@@ -6,7 +6,7 @@ import { extname, join, resolve } from "node:path";
 
 const COMMIT_PATTERN =
 	/(?:^|[;&|]\s*)(?<reviewed>CODEX_AGENTS_REVIEWED=1\s+)?git(?:\s+-C\s+(?<directory>'[^']*'|"[^"]*"|\S+))?\s+commit(?:\s|$)/;
-const instructionsPath = "src/AGENTS.md";
+const instructionsPath = "ext/AGENTS.md";
 
 // A synchronous denial gives Codex the selected instructions before it retries the commit.
 function deny(reason, context) {
