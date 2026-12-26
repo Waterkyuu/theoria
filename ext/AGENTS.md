@@ -29,7 +29,7 @@ Read each applicable reference before editing. Revisit this table when the scope
 
 | Change | Required reference |
 | --- | --- |
-| Adding and changing rust file | `referencse/rust/rust.md` |
+| Adding and changing rust file | `references/rust/rust.md` |
 
 
 ## Validation
