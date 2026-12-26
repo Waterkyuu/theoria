@@ -3,18 +3,18 @@ import { benchmarkDrafts } from "~/queries/benchmark";
 import { signal, Text, View } from "nsh";
 import { FileDialog } from "nsh/desktop";
 import { Benchmarks } from "theoria-native";
-import { Action, Caption, Heading } from "../../../components/ui/controls";
-import { notify, refresh } from "../../../stores/desktop";
-import { tr } from "../../../utils/i18n";
-import { emptyCase } from "../../../utils/benchmark";
-import { useTagSelection, useOperation } from "../../../hooks/use-benchmark";
+import { Action, Caption, Heading } from "~/components/ui/controls";
+import { notify, refresh } from "~/stores/desktop";
+import { tr } from "~/utils/i18n";
+import { emptyCase } from "~/utils/benchmark";
+import { useTagSelection, useOperation } from "~/hooks/use-benchmark";
 import {
 	type PageProps,
 	type Detail,
 	type Document,
 	type Draft,
 	type DraftSummary,
-} from "../../../types/benchmark";
+} from "~/types/benchmark";
 import { Labeled, Tags, CreateTag } from "./fields";
 
 type ImportPreview = Pick<Document, "name" | "description"> &

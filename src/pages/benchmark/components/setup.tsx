@@ -3,19 +3,14 @@ import { Checkbox } from "nsh/base";
 import { Icon } from "nsh-icon";
 import { Check } from "nsh-icon-lucide";
 import { Benchmarks } from "theoria-native";
-import {
-	Action,
-	Caption,
-	Field,
-	Heading,
-} from "../../../components/ui/controls";
-import { notify, workspace, showRun } from "../../../stores/desktop";
-import { tr } from "../../../utils/i18n";
-import { type Mount } from "../../../types/navigation";
-import { useOperation } from "../../../hooks/use-benchmark";
-import { type Detail } from "../../../types/benchmark";
-import { AGENTS } from "../../../constants/agents";
-import { type Kind } from "../../../types/work";
+import { Action, Caption, Field, Heading } from "~/components/ui/controls";
+import { notify, workspace, showRun } from "~/stores/desktop";
+import { tr } from "~/utils/i18n";
+import { type Mount } from "~/types/navigation";
+import { useOperation } from "~/hooks/use-benchmark";
+import { type Detail } from "~/types/benchmark";
+import { AGENTS } from "~/constants/agents";
+import { type Kind } from "~/types/work";
 
 type Setup = {
 	/** Docker engine probe. */

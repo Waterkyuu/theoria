@@ -20,10 +20,10 @@ import {
 	Terminal,
 } from "nsh-icon-lucide";
 import { Benchmarks } from "theoria-native";
-import { Action, Caption } from "../../../components/ui/controls";
-import { tr } from "../../../utils/i18n";
-import { useOperation } from "../../../hooks/use-benchmark";
-import { type Asset, type Tag } from "../../../types/benchmark";
+import { Action, Caption } from "~/components/ui/controls";
+import { tr } from "~/utils/i18n";
+import { useOperation } from "~/hooks/use-benchmark";
+import { type Asset, type Tag } from "~/types/benchmark";
 
 type InputProps = {
 	/** Visible field name. */

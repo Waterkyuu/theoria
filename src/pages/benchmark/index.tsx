@@ -5,17 +5,12 @@ import { AlertDialog, Button } from "nsh/base";
 import { Icon } from "nsh-icon";
 import { ChevronLeft } from "nsh-icon-lucide";
 import { Benchmarks } from "theoria-native";
-import { Action, Caption, Heading } from "../../components/ui/controls";
-import {
-	collapsed,
-	refresh,
-	Workspaces,
-	workspace,
-} from "../../stores/desktop";
-import { report } from "../../utils/error";
-import { tr } from "../../utils/i18n";
-import { type Mount } from "../../types/navigation";
-import { useOperation } from "../../hooks/use-benchmark";
+import { Action, Caption, Heading } from "~/components/ui/controls";
+import { collapsed, refresh, Workspaces, workspace } from "~/stores/desktop";
+import { report } from "~/utils/error";
+import { tr } from "~/utils/i18n";
+import { type Mount } from "~/types/navigation";
+import { useOperation } from "~/hooks/use-benchmark";
 import {
 	type Case,
 	type PageProps,
@@ -24,7 +19,7 @@ import {
 	type Navigate,
 	type Screen,
 	type Summary,
-} from "../../types/benchmark";
+} from "~/types/benchmark";
 import { AssetPreview } from "./components/fields";
 import { Drafts, ImportFolder, PublicSuite } from "./components/import-suites";
 import { Editor } from "./components/editor";

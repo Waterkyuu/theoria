@@ -2,11 +2,11 @@ import { signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { FileDialog } from "nsh/desktop";
 import { Benchmarks } from "theoria-native";
-import { Action, Caption, Field } from "../../../components/ui/controls";
-import { notify, refresh } from "../../../stores/desktop";
-import { tr } from "../../../utils/i18n";
-import { emptyCase } from "../../../utils/benchmark";
-import { useTagSelection, useOperation } from "../../../hooks/use-benchmark";
+import { Action, Caption, Field } from "~/components/ui/controls";
+import { notify, refresh } from "~/stores/desktop";
+import { tr } from "~/utils/i18n";
+import { emptyCase } from "~/utils/benchmark";
+import { useTagSelection, useOperation } from "~/hooks/use-benchmark";
 import {
 	type Asset,
 	type Case,
@@ -16,7 +16,7 @@ import {
 	type Document,
 	type Draft,
 	type Issue,
-} from "../../../types/benchmark";
+} from "~/types/benchmark";
 import { Labeled, Tags, CreateTag, AssetPreview } from "./fields";
 
 type RowProps<T> = {

@@ -23,10 +23,10 @@ import {
 	Field,
 	Header,
 	Heading,
-} from "../../../components/ui/controls";
-import { tr } from "../../../utils/i18n";
-import { useOperation } from "../../../hooks/use-benchmark";
-import { type PageProps, type Summary } from "../../../types/benchmark";
+} from "~/components/ui/controls";
+import { tr } from "~/utils/i18n";
+import { useOperation } from "~/hooks/use-benchmark";
+import { type PageProps, type Summary } from "~/types/benchmark";
 import { tagIcon } from "./fields";
 
 type FilterProps = {
