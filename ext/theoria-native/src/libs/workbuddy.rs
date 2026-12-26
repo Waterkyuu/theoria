@@ -1,25 +1,27 @@
-use crate::adapters::agent::{
-    validate_execution_directory, AgentAdapter, AgentExecutionConfig, AgentSessionRunOutput,
-    AgentStatusAdapter, AgentTurnOutcome,
+pub(crate) mod activity;
+
+use super::process::{read_stream_events, terminate_child};
+use crate::errors::AppError;
+use crate::libs::agent::{
+    AgentAdapter, AgentExecutionConfig, AgentSessionRunOutput, AgentStatusAdapter,
+    AgentTurnOutcome, validate_execution_directory,
 };
-use crate::domain::agent_run::{AgentRunMetricsCollector, AgentRunOutput, TokenUsage};
-use crate::domain::agent_status::{AgentLoginStatus, AgentRuntimeConfig};
-use crate::error::AppError;
-use leveldb_forensic::{decode_local_storage, LocalStorageRecord};
+use crate::models::domain::agent_run::{AgentRunMetricsCollector, AgentRunOutput, TokenUsage};
+use crate::models::domain::agent_status::{AgentLoginStatus, AgentRuntimeConfig};
+use leveldb_forensic::{LocalStorageRecord, decode_local_storage};
 use serde::Deserialize;
 use std::ffi::{OsStr, OsString};
 use std::fs;
-use std::io::{self, BufRead, BufReader, Read, Write};
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::thread;
 use std::time::{Duration, Instant};
 
 const WORKBUDDY_RUN_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 const WORKBUDDY_PROBE_TIMEOUT: Duration = Duration::from_secs(30);
-const MAX_EVENT_BYTES: u64 = 1024 * 1024;
 const EVENT_QUEUE_CAPACITY: usize = 64;
 const WORKBUDDY_GLOBAL_MODEL_KEY_PREFIX: &str = "cb-newtask:model";
 const MAX_WORKBUDDY_LOCAL_STORAGE_BYTES: u64 = 16 * 1024 * 1024;
@@ -152,7 +154,8 @@ fn read_workbuddy_global_selection_from_path(
     if !is_bounded_workbuddy_local_storage(path) {
         return Err(AppError::WorkBuddyConfigReadFailed);
     }
-    let records = decode_local_storage(path).map_err(|_| AppError::WorkBuddyConfigReadFailed)?;
+    let records = decode_local_storage(path)
+        .map_err(|error| AppError::WorkBuddyConfigReadFailed.with_source(error))?;
 
     Ok(global_selection_from_local_storage(&records))
 }
@@ -211,27 +214,7 @@ impl AgentStatusAdapter for SystemWorkBuddyAdapter {
 }
 
 impl AgentAdapter for SystemWorkBuddyAdapter {
-    fn run_task_with_config_cancellable(
-        &self,
-        query: &str,
-        execution_directory: &Path,
-        config: AgentExecutionConfig<'_>,
-        cancelled: &AtomicBool,
-    ) -> Result<AgentRunOutput, AppError> {
-        self.run_session_turn_with_config_cancellable(
-            query,
-            execution_directory,
-            config,
-            None,
-            cancelled,
-        )
-        .and_then(|run| match run.outcome {
-            AgentTurnOutcome::Completed => Ok(run.output),
-            AgentTurnOutcome::Waiting => Err(AppError::WorkBuddyNeedsInput),
-        })
-    }
-
-    fn run_session_turn_with_config_cancellable(
+    fn run_turn(
         &self,
         query: &str,
         execution_directory: &Path,
@@ -403,7 +386,7 @@ fn find_workbuddy_executable() -> Result<OsString, AppError> {
             Ok(status) if status.success() => return Ok(executable),
             Ok(_) => continue,
             Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
-            Err(_) => return Err(AppError::WorkBuddyProbeFailed),
+            Err(error) => return Err(AppError::WorkBuddyProbeFailed.with_source(error)),
         }
     }
 
@@ -423,28 +406,31 @@ fn run_workbuddy_task(
     command.current_dir(execution_directory);
     let mut child = command
         .spawn()
-        .map_err(|_| AppError::WorkBuddyProtocolFailed)?;
+        .map_err(|error| AppError::WorkBuddyProtocolFailed.with_source(error))?;
     let stdout = match child.stdout.take() {
         Some(stdout) => stdout,
         None => {
-            terminate_child(&mut child)?;
+            terminate_child(&mut child, AppError::WorkBuddyProtocolFailed)?;
             return Err(AppError::WorkBuddyProtocolFailed);
         }
     };
     let (event_sender, event_receiver) = mpsc::sync_channel(EVENT_QUEUE_CAPACITY);
-    let reader_handle = thread::spawn(move || read_stream_events(stdout, event_sender));
-    let result = collect_workbuddy_events_cancellable(&event_receiver, started_at, cancelled);
+    let reader_handle = thread::spawn(move || {
+        read_stream_events(stdout, event_sender, AppError::WorkBuddyProtocolFailed)
+    });
+    let result = collect_workbuddy_events(&event_receiver, started_at, cancelled);
 
+    drop(event_receiver);
     let should_terminate = match &result {
         Ok(run) => run.outcome == AgentTurnOutcome::Waiting,
         Err(_) => true,
     };
     if should_terminate {
-        terminate_child(&mut child)?;
+        terminate_child(&mut child, AppError::WorkBuddyProtocolFailed)?;
     } else {
         let status = child
             .wait()
-            .map_err(|_| AppError::WorkBuddyProtocolFailed)?;
+            .map_err(|error| AppError::WorkBuddyProtocolFailed.with_source(error))?;
         if !status.success() {
             return Err(AppError::WorkBuddyTaskFailed);
         }
@@ -503,19 +489,7 @@ fn build_workbuddy_task_command(
     command
 }
 
-#[cfg(test)]
 fn collect_workbuddy_events(
-    event_receiver: &Receiver<Result<String, AppError>>,
-    started_at: Instant,
-) -> Result<AgentRunOutput, AppError> {
-    collect_workbuddy_events_cancellable(event_receiver, started_at, &AtomicBool::new(false))
-        .and_then(|run| match run.outcome {
-            AgentTurnOutcome::Completed => Ok(run.output),
-            AgentTurnOutcome::Waiting => Err(AppError::WorkBuddyNeedsInput),
-        })
-}
-
-fn collect_workbuddy_events_cancellable(
     event_receiver: &Receiver<Result<String, AppError>>,
     started_at: Instant,
     cancelled: &AtomicBool,
@@ -530,8 +504,8 @@ fn collect_workbuddy_events_cancellable(
             .checked_sub(started_at.elapsed())
             .ok_or(AppError::WorkBuddyTimedOut)?;
         let line = receive_cancellable_line(event_receiver, remaining, cancelled)?;
-        let message: StreamMessage =
-            serde_json::from_str(&line).map_err(|_| AppError::WorkBuddyProtocolFailed)?;
+        let message: StreamMessage = serde_json::from_str(&line)
+            .map_err(|error| AppError::WorkBuddyProtocolFailed.with_source(error))?;
         if message.session_id.is_some() {
             session_id = message.session_id.clone();
         }
@@ -702,43 +676,6 @@ fn receive_line(
     }
 }
 
-fn read_stream_events(stdout: impl io::Read, event_sender: SyncSender<Result<String, AppError>>) {
-    let mut reader = BufReader::new(stdout);
-
-    loop {
-        let mut bytes = Vec::new();
-        let result = reader
-            .by_ref()
-            .take(MAX_EVENT_BYTES + 1)
-            .read_until(b'\n', &mut bytes);
-        match result {
-            Ok(0) => break,
-            Ok(_) if bytes.len() as u64 > MAX_EVENT_BYTES => {
-                if event_sender
-                    .send(Err(AppError::WorkBuddyProtocolFailed))
-                    .is_err()
-                {
-                    break;
-                }
-            }
-            Ok(_) => {
-                let line = String::from_utf8(bytes).map_err(|_| AppError::WorkBuddyProtocolFailed);
-                if event_sender.send(line).is_err() {
-                    break;
-                }
-            }
-            Err(_) => {
-                if event_sender
-                    .send(Err(AppError::WorkBuddyProtocolFailed))
-                    .is_err()
-                {
-                    break;
-                }
-            }
-        }
-    }
-}
-
 fn workbuddy_executable_candidates() -> Vec<OsString> {
     // The product has shipped under both CLI names, and the desktop bundle may not modify PATH.
     let mut candidates = vec![OsString::from("codebuddy"), OsString::from("cbc")];
@@ -762,25 +699,28 @@ fn probe_workbuddy_runtime(executable: &OsStr) -> Result<WorkBuddyAuthentication
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
-        .map_err(|_| AppError::WorkBuddyProbeFailed)?;
+        .map_err(|error| AppError::WorkBuddyProbeFailed.with_source(error))?;
     let stdout = match child.stdout.take() {
         Some(stdout) => stdout,
         None => {
-            terminate_child(&mut child)?;
+            terminate_child(&mut child, AppError::WorkBuddyProtocolFailed)?;
             return Err(AppError::WorkBuddyProbeFailed);
         }
     };
     let mut stdin = match child.stdin.take() {
         Some(stdin) => stdin,
         None => {
-            terminate_child(&mut child)?;
+            terminate_child(&mut child, AppError::WorkBuddyProtocolFailed)?;
             return Err(AppError::WorkBuddyProbeFailed);
         }
     };
     let (event_sender, event_receiver) = mpsc::sync_channel(EVENT_QUEUE_CAPACITY);
-    let reader_handle = thread::spawn(move || read_stream_events(stdout, event_sender));
+    let reader_handle = thread::spawn(move || {
+        read_stream_events(stdout, event_sender, AppError::WorkBuddyProtocolFailed)
+    });
     let probe_result = initialize_acp_session(&mut stdin, &event_receiver);
-    terminate_child(&mut child)?;
+    drop(event_receiver);
+    terminate_child(&mut child, AppError::WorkBuddyProtocolFailed)?;
     reader_handle
         .join()
         .map_err(|_| AppError::WorkBuddyProtocolFailed)?;
@@ -813,7 +753,8 @@ fn initialize_acp_session(
 
     // Older CodeBuddy releases may not expose getUserInfo. In that case only, create a
     // disposable session as a compatibility probe and read its effective configuration.
-    let cwd = std::env::current_dir().map_err(|_| AppError::WorkBuddyProbeFailed)?;
+    let cwd = std::env::current_dir()
+        .map_err(|error| AppError::WorkBuddyProbeFailed.with_source(error))?;
     let session_request = serde_json::json!({
         "jsonrpc": "2.0",
         "id": 2,
@@ -895,7 +836,7 @@ fn wait_for_acp_response(
         let line = receive_line(event_receiver, remaining)?;
         let json_start = line.find('{').ok_or(AppError::WorkBuddyProtocolFailed)?;
         let message: AcpMessage = serde_json::from_str(&line[json_start..])
-            .map_err(|_| AppError::WorkBuddyProtocolFailed)?;
+            .map_err(|error| AppError::WorkBuddyProtocolFailed.with_source(error))?;
         if message.id == Some(response_id) {
             return Ok(message);
         }
@@ -907,31 +848,18 @@ fn write_acp_message(stdin: &mut ChildStdin, message: &str) -> Result<(), AppErr
         .write_all(message.as_bytes())
         .and_then(|()| stdin.write_all(b"\n"))
         .and_then(|()| stdin.flush())
-        .map_err(|_| AppError::WorkBuddyProtocolFailed)
-}
-
-fn terminate_child(child: &mut Child) -> Result<(), AppError> {
-    match child.kill() {
-        Ok(()) => {}
-        Err(error) if error.kind() == io::ErrorKind::InvalidInput => {}
-        Err(_) => return Err(AppError::WorkBuddyProtocolFailed),
-    }
-    child
-        .wait()
-        .map(|_| ())
-        .map_err(|_| AppError::WorkBuddyProtocolFailed)
+        .map_err(|error| AppError::WorkBuddyProtocolFailed.with_source(error))
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        authentication_from_acp_response, authentication_from_user_info_response,
-        build_workbuddy_task_command, collect_workbuddy_events,
-        collect_workbuddy_events_cancellable, global_selection_from_local_storage, AcpMessage,
-        StreamUsage,
+        AcpMessage, StreamUsage, authentication_from_acp_response,
+        authentication_from_user_info_response, build_workbuddy_task_command,
+        collect_workbuddy_events, global_selection_from_local_storage,
     };
-    use crate::adapters::agent::{AgentExecutionConfig, AgentTurnOutcome};
-    use crate::domain::agent_run::TokenUsage;
+    use crate::libs::agent::{AgentExecutionConfig, AgentTurnOutcome};
+    use crate::models::domain::agent_run::TokenUsage;
     use leveldb_forensic::{Encoding, LocalStorageRecord, StorageValue};
     use std::sync::atomic::AtomicBool;
     use std::sync::mpsc;
@@ -953,9 +881,10 @@ mod tests {
                 "unexpected override: {option}"
             );
         }
-        assert!(args
-            .windows(2)
-            .any(|args| args == ["--output-format", "stream-json"]));
+        assert!(
+            args.windows(2)
+                .any(|args| args == ["--output-format", "stream-json"])
+        );
         assert_eq!(command.get_envs().count(), 0);
     }
 
@@ -979,9 +908,10 @@ mod tests {
 
         assert!(args.windows(2).any(|args| args == ["--model", "kimi-k3"]));
         assert!(args.windows(2).any(|args| args == ["--effort", "high"]));
-        assert!(args
-            .windows(2)
-            .any(|args| args == ["--permission-mode", "bypassPermissions"]));
+        assert!(
+            args.windows(2)
+                .any(|args| args == ["--permission-mode", "bypassPermissions"])
+        );
         assert!(!args.iter().any(|arg| arg == "--no-session-persistence"));
     }
 
@@ -998,9 +928,10 @@ mod tests {
             .map(|arg| arg.to_string_lossy().into_owned())
             .collect::<Vec<_>>();
 
-        assert!(args
-            .windows(2)
-            .any(|args| args == ["--resume", "session-42"]));
+        assert!(
+            args.windows(2)
+                .any(|args| args == ["--resume", "session-42"])
+        );
     }
 
     #[test]
@@ -1040,8 +971,10 @@ mod tests {
             .send(Ok(r#"{"type":"result","subtype":"success","is_error":false,"result":"OK","usage":{"input_tokens":10,"output_tokens":2,"cache_creation_input_tokens":7,"cache_read_input_tokens":3}}"#.to_string()))
             .expect("fixture should be queued");
 
-        let output = collect_workbuddy_events(&receiver, Instant::now())
+        let run = collect_workbuddy_events(&receiver, Instant::now(), &AtomicBool::new(false))
             .expect("valid stream should complete");
+        assert_eq!(run.outcome, AgentTurnOutcome::Completed);
+        let output = run.output;
 
         assert_eq!(output.response, "OK");
         assert!(output.metrics.time_to_first_token.is_some());
@@ -1067,8 +1000,10 @@ mod tests {
                 .expect("fixture should be queued");
         }
 
-        let output = collect_workbuddy_events(&receiver, Instant::now())
+        let run = collect_workbuddy_events(&receiver, Instant::now(), &AtomicBool::new(false))
             .expect("valid tool lifecycle should complete");
+        assert_eq!(run.outcome, AgentTurnOutcome::Completed);
+        let output = run.output;
 
         assert_eq!(output.metrics.tool_calls.len(), 1);
         assert_eq!(output.metrics.tool_calls[0].name, "Bash");
@@ -1148,7 +1083,7 @@ mod tests {
 
         let result = authentication_from_user_info_response(response);
 
-        assert_eq!(result, Err(crate::error::AppError::WorkBuddyProbeFailed));
+        assert_eq!(result, Err(crate::errors::AppError::WorkBuddyProbeFailed));
     }
 
     #[test]
@@ -1266,12 +1201,8 @@ mod tests {
         }
         drop(sender);
 
-        let result = collect_workbuddy_events_cancellable(
-            &receiver,
-            Instant::now(),
-            &AtomicBool::new(false),
-        )
-        .expect("question should be a resumable result");
+        let result = collect_workbuddy_events(&receiver, Instant::now(), &AtomicBool::new(false))
+            .expect("question should be a resumable result");
 
         assert_eq!(result.outcome, AgentTurnOutcome::Waiting);
         assert_eq!(result.session_id.as_deref(), Some("session-42"));

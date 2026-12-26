@@ -1,23 +1,25 @@
-use crate::adapters::agent::{
-    validate_execution_directory, AgentAdapter, AgentExecutionConfig, AgentSessionRunOutput,
-    AgentStatusAdapter, AgentTurnOutcome,
+pub(crate) mod activity;
+
+use super::process::{read_stream_events, terminate_child};
+use crate::errors::AppError;
+use crate::libs::agent::{
+    AgentAdapter, AgentExecutionConfig, AgentSessionRunOutput, AgentStatusAdapter,
+    AgentTurnOutcome, validate_execution_directory,
 };
-use crate::domain::agent_run::{AgentRunMetricsCollector, AgentRunOutput, TokenUsage};
-use crate::domain::agent_status::{AgentLoginStatus, AgentRuntimeConfig};
-use crate::error::AppError;
+use crate::models::domain::agent_run::{AgentRunMetricsCollector, AgentRunOutput, TokenUsage};
+use crate::models::domain::agent_status::{AgentLoginStatus, AgentRuntimeConfig};
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
-use std::io::{self, BufRead, BufReader, Read};
+use std::io;
 use std::path::Path;
-use std::process::{Child, Command, Stdio};
+use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::thread;
 use std::time::{Duration, Instant};
 
 const OPENCODE_RUN_TIMEOUT: Duration = Duration::from_secs(30 * 60);
-const MAX_EVENT_BYTES: usize = 1024 * 1024;
 const EVENT_QUEUE_CAPACITY: usize = 64;
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -36,11 +38,12 @@ impl AgentStatusAdapter for SystemOpenCodeAdapter {
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .output()
-            .map_err(|_| AppError::OpenCodeProbeFailed)?;
+            .map_err(|error| AppError::OpenCodeProbeFailed.with_source(error))?;
         if !output.status.success() {
             return Err(AppError::OpenCodeProbeFailed);
         }
-        let stdout = String::from_utf8(output.stdout).map_err(|_| AppError::OpenCodeProbeFailed)?;
+        let stdout = String::from_utf8(output.stdout)
+            .map_err(|error| AppError::OpenCodeProbeFailed.with_source(error))?;
 
         Ok(login_from_auth_output(&stdout))
     }
@@ -53,38 +56,19 @@ impl AgentStatusAdapter for SystemOpenCodeAdapter {
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .output()
-            .map_err(|_| AppError::OpenCodeProbeFailed)?;
+            .map_err(|error| AppError::OpenCodeProbeFailed.with_source(error))?;
         if !output.status.success() {
             return Err(AppError::OpenCodeProbeFailed);
         }
-        let stdout = String::from_utf8(output.stdout).map_err(|_| AppError::OpenCodeProbeFailed)?;
+        let stdout = String::from_utf8(output.stdout)
+            .map_err(|error| AppError::OpenCodeProbeFailed.with_source(error))?;
 
         runtime_config_from_json(&stdout)
     }
 }
 
 impl AgentAdapter for SystemOpenCodeAdapter {
-    fn run_task_with_config_cancellable(
-        &self,
-        query: &str,
-        execution_directory: &Path,
-        config: AgentExecutionConfig<'_>,
-        cancelled: &AtomicBool,
-    ) -> Result<AgentRunOutput, AppError> {
-        self.run_session_turn_with_config_cancellable(
-            query,
-            execution_directory,
-            config,
-            None,
-            cancelled,
-        )
-        .and_then(|run| match run.outcome {
-            AgentTurnOutcome::Completed => Ok(run.output),
-            AgentTurnOutcome::Waiting => Err(AppError::OpenCodeNeedsInput),
-        })
-    }
-
-    fn run_session_turn_with_config_cancellable(
+    fn run_turn(
         &self,
         query: &str,
         execution_directory: &Path,
@@ -238,8 +222,8 @@ fn login_from_auth_output(authentication_output: &str) -> AgentLoginStatus {
 }
 
 fn runtime_config_from_json(configuration_output: &str) -> Result<AgentRuntimeConfig, AppError> {
-    let config: OpenCodeConfig =
-        serde_json::from_str(configuration_output).map_err(|_| AppError::OpenCodeProbeFailed)?;
+    let config: OpenCodeConfig = serde_json::from_str(configuration_output)
+        .map_err(|error| AppError::OpenCodeProbeFailed.with_source(error))?;
     let default_agent = config.default_agent.as_deref().unwrap_or("build");
     let agent = config.agent.get(default_agent);
 
@@ -300,7 +284,7 @@ fn find_usable_opencode_executable() -> Result<OsString, AppError> {
             Ok(status) if status.success() => return Ok(executable),
             Ok(_) => continue,
             Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
-            Err(_) => return Err(AppError::OpenCodeProbeFailed),
+            Err(error) => return Err(AppError::OpenCodeProbeFailed.with_source(error)),
         }
     }
     Err(AppError::OpenCodeNotInstalled)
@@ -320,38 +304,38 @@ fn run_opencode_task(
     command.current_dir(execution_directory);
     let mut child = command
         .spawn()
-        .map_err(|_| AppError::OpenCodeProtocolFailed)?;
+        .map_err(|error| AppError::OpenCodeProtocolFailed.with_source(error))?;
     let stdout = match child.stdout.take() {
         Some(stdout) => stdout,
         None => {
-            terminate_child(&mut child)?;
+            terminate_child(&mut child, AppError::OpenCodeProtocolFailed)?;
             return Err(AppError::OpenCodeProtocolFailed);
         }
     };
     let (event_sender, event_receiver) = mpsc::sync_channel(EVENT_QUEUE_CAPACITY);
-    let reader_handle = thread::spawn(move || read_stream_events(stdout, event_sender));
-    let result = collect_opencode_events_cancellable(
-        &event_receiver,
-        started_at,
-        OPENCODE_RUN_TIMEOUT,
-        cancelled,
-    );
+    let reader_handle = thread::spawn(move || {
+        read_stream_events(stdout, event_sender, AppError::OpenCodeProtocolFailed)
+    });
+    let result =
+        collect_opencode_events(&event_receiver, started_at, OPENCODE_RUN_TIMEOUT, cancelled);
 
+    drop(event_receiver);
     let should_terminate = match &result {
         Ok(run) => run.outcome == AgentTurnOutcome::Waiting,
         Err(_) => true,
     };
     let status_result = if should_terminate {
-        terminate_child(&mut child)
+        terminate_child(&mut child, AppError::OpenCodeProtocolFailed)
     } else {
-        let status = child.wait().map_err(|_| AppError::OpenCodeProtocolFailed)?;
+        let status = child
+            .wait()
+            .map_err(|error| AppError::OpenCodeProtocolFailed.with_source(error))?;
         if !status.success() {
             Err(AppError::OpenCodeTaskFailed)
         } else {
             Ok(())
         }
     };
-    drop(event_receiver);
     reader_handle
         .join()
         .map_err(|_| AppError::OpenCodeProtocolFailed)?;
@@ -439,25 +423,7 @@ fn opencode_permission_config(
 }
 
 /// Consumes newline-delimited CLI events until the official stream closes after step completion.
-#[cfg(test)]
 fn collect_opencode_events(
-    event_receiver: &Receiver<Result<String, AppError>>,
-    started_at: Instant,
-    timeout: Duration,
-) -> Result<AgentRunOutput, AppError> {
-    collect_opencode_events_cancellable(
-        event_receiver,
-        started_at,
-        timeout,
-        &AtomicBool::new(false),
-    )
-    .and_then(|run| match run.outcome {
-        AgentTurnOutcome::Completed => Ok(run.output),
-        AgentTurnOutcome::Waiting => Err(AppError::OpenCodeNeedsInput),
-    })
-}
-
-fn collect_opencode_events_cancellable(
     event_receiver: &Receiver<Result<String, AppError>>,
     started_at: Instant,
     timeout: Duration,
@@ -481,8 +447,8 @@ fn collect_opencode_events_cancellable(
             Err(RecvTimeoutError::Timeout) => continue,
             Err(RecvTimeoutError::Disconnected) => break,
         };
-        let event: OpenCodeRunEvent =
-            serde_json::from_str(&line).map_err(|_| AppError::OpenCodeProtocolFailed)?;
+        let event: OpenCodeRunEvent = serde_json::from_str(&line)
+            .map_err(|error| AppError::OpenCodeProtocolFailed.with_source(error))?;
         if event.session_id.is_some() {
             session_id = event.session_id.clone();
         }
@@ -593,43 +559,6 @@ fn protocol_elapsed(protocol_started_at_ms: Option<u64>, timestamp_ms: u64) -> D
     )
 }
 
-fn read_stream_events(stdout: impl io::Read, sender: SyncSender<Result<String, AppError>>) {
-    let mut reader = BufReader::new(stdout);
-    loop {
-        let mut bytes = Vec::with_capacity(4096);
-        let read_result = reader
-            .by_ref()
-            .take((MAX_EVENT_BYTES + 1) as u64)
-            .read_until(b'\n', &mut bytes);
-        let event = match read_result {
-            Ok(0) => break,
-            Ok(_) if bytes.len() <= MAX_EVENT_BYTES => {
-                while matches!(bytes.last(), Some(b'\n' | b'\r')) {
-                    bytes.pop();
-                }
-                String::from_utf8(bytes).map_err(|_| AppError::OpenCodeProtocolFailed)
-            }
-            Ok(_) | Err(_) => Err(AppError::OpenCodeProtocolFailed),
-        };
-        let failed = event.is_err();
-        if sender.send(event).is_err() || failed {
-            break;
-        }
-    }
-}
-
-fn terminate_child(child: &mut Child) -> Result<(), AppError> {
-    match child.kill() {
-        Ok(()) => {}
-        Err(error) if error.kind() == io::ErrorKind::InvalidInput => {}
-        Err(_) => return Err(AppError::OpenCodeProtocolFailed),
-    }
-    child
-        .wait()
-        .map(|_| ())
-        .map_err(|_| AppError::OpenCodeProtocolFailed)
-}
-
 fn opencode_executable_candidates() -> Vec<OsString> {
     let mut candidates = vec![OsString::from("opencode")];
     if let Some(home) = dirs::home_dir() {
@@ -647,10 +576,10 @@ fn opencode_executable_candidates() -> Vec<OsString> {
 #[cfg(test)]
 mod tests {
     use super::{
-        build_opencode_task_command, collect_opencode_events, collect_opencode_events_cancellable,
-        login_from_auth_output, opencode_permission_config, runtime_config_from_json,
+        build_opencode_task_command, collect_opencode_events, login_from_auth_output,
+        opencode_permission_config, runtime_config_from_json,
     };
-    use crate::adapters::agent::{AgentExecutionConfig, AgentTurnOutcome};
+    use crate::libs::agent::{AgentExecutionConfig, AgentTurnOutcome};
     use std::sync::atomic::AtomicBool;
     use std::sync::mpsc;
     use std::time::{Duration, Instant};
@@ -700,9 +629,10 @@ mod tests {
             .map(|arg| arg.to_string_lossy().into_owned())
             .collect::<Vec<_>>();
 
-        assert!(args
-            .windows(2)
-            .any(|args| args == ["--model", "anthropic/claude-sonnet-4-6"]));
+        assert!(
+            args.windows(2)
+                .any(|args| args == ["--model", "anthropic/claude-sonnet-4-6"])
+        );
         assert!(args.windows(2).any(|args| args == ["--variant", "high"]));
         let permissions = opencode_permission_config(
             AgentExecutionConfig {
@@ -734,9 +664,10 @@ mod tests {
             .map(|arg| arg.to_string_lossy().into_owned())
             .collect::<Vec<_>>();
 
-        assert!(args
-            .windows(2)
-            .any(|args| args == ["--session", "session-42"]));
+        assert!(
+            args.windows(2)
+                .any(|args| args == ["--session", "session-42"])
+        );
     }
 
     #[test]
@@ -792,8 +723,15 @@ mod tests {
         }
         drop(sender);
 
-        let output = collect_opencode_events(&receiver, Instant::now(), Duration::from_secs(1))
-            .expect("valid OpenCode events should complete");
+        let run = collect_opencode_events(
+            &receiver,
+            Instant::now(),
+            Duration::from_secs(1),
+            &AtomicBool::new(false),
+        )
+        .expect("valid OpenCode events should complete");
+        assert_eq!(run.outcome, AgentTurnOutcome::Completed);
+        let output = run.output;
 
         assert_eq!(output.response, "done");
         assert_eq!(
@@ -840,8 +778,13 @@ mod tests {
         drop(sender);
 
         assert_eq!(
-            collect_opencode_events(&receiver, Instant::now(), Duration::from_secs(1),),
-            Err(crate::error::AppError::OpenCodeTaskFailed)
+            collect_opencode_events(
+                &receiver,
+                Instant::now(),
+                Duration::from_secs(1),
+                &AtomicBool::new(false)
+            ),
+            Err(crate::errors::AppError::OpenCodeTaskFailed)
         );
     }
 
@@ -856,7 +799,7 @@ mod tests {
             .expect("fixture should queue");
         drop(sender);
 
-        let result = collect_opencode_events_cancellable(
+        let result = collect_opencode_events(
             &receiver,
             Instant::now(),
             Duration::from_secs(1),
