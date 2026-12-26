@@ -1,0 +1,38 @@
+[package]
+name = "theoria-native"
+publish = false
+version = "0.1.0"
+description = "Theoria native desktop workspace"
+rust-version = "1.97"
+edition = "2021"
+
+[dependencies]
+nsh-core = "=0.11.0"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+dirs = "6"
+reqwest = { version = "0.13", default-features = false, features = [
+	"blocking",
+	"rustls",
+	"system-proxy",
+] }
+sha2 = { version = "0.10", default-features = false }
+leveldb-forensic = "0.1.2"
+notify = "8.2.0"
+rusqlite = { version = "0.39.0", default-features = false }
+toml = "1.1.4"
+sysinfo = "0.39.6"
+sea-orm = { version = "2.0.2", default-features = false, features = [
+	"macros",
+	"runtime-tokio",
+	"sqlx-sqlite",
+] }
+sea-orm-migration = { version = "2.0.2", default-features = false, features = [
+	"runtime-tokio",
+	"sqlx-sqlite",
+] }
+tokio = { version = "1", features = ["fs", "sync", "rt-multi-thread"] }
+
+[dev-dependencies]
+tempfile = "3"

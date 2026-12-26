@@ -65,8 +65,20 @@ mod utils {
     pub(crate) mod debounce;
 }
 
-mod desktop;
-pub use desktop::run;
+mod bridge;
+
+use nsh_core::prelude::*;
+
+/// Registers the native service API imported by the TSX application.
+#[native_module("theoria-native")]
+fn native(registry: &mut Registry) {
+    registry
+        .module::<bridge::Desktop>()
+        .module::<bridge::shell::Shell>()
+        .module::<bridge::work::Work>()
+        .module::<bridge::benchmark::Benchmarks>()
+        .module::<bridge::skills::Skills>();
+}
 
 /// Shared executor for SQLite and agent work outside the NSH engine thread.
 static RUNTIME: std::sync::LazyLock<tokio::runtime::Runtime> = std::sync::LazyLock::new(|| {

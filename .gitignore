@@ -24,3 +24,7 @@ docs
 
 
 design-qa.md
+
+# NSH generated hosts, declaration files and frontend tools
+.nsh/
+node_modules/
