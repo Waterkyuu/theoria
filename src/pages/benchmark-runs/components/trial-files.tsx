@@ -1,7 +1,8 @@
-import { signal, Text, View } from "nsh";
+import { FilePreview } from "~/components/ui/file-preview";
+import { signal, View } from "nsh";
 import { Benchmarks } from "theoria-native";
 import { Action, Caption } from "~/components/ui/controls";
-import { tr } from "~/utils/i18n";
+import { t } from "nsh/i18n";
 import { useOperation } from "~/hooks/use-benchmark";
 
 type Artifact = {
@@ -34,7 +35,7 @@ const TrialFiles = (props: {
 	return (
 		<View class="gap-2">
 			<Action
-				label={tr("Inspect files", "查看文件")}
+				label={t("files.inspect")}
 				disabled={open.busy()}
 				onPress={() =>
 					open.run(
@@ -43,13 +44,15 @@ const TrialFiles = (props: {
 					)
 				}
 			/>
-			{files()?.length === 0 && (
-				<Caption text={tr("No file changes.", "文件没有变化。")} />
-			)}
+			{files()?.length === 0 && <Caption text={t("files.noChanges")} />}
 			{files()?.map((file) => (
 				<Action
 					label={
-						file.path + " · " + file.change + " · " + file.sizeBytes + " bytes"
+						file.path +
+						" · " +
+						file.change +
+						" · " +
+						t("files.size", { count: file.sizeBytes })
 					}
 					disabled={file.change === "deleted" || open.busy()}
 					onPress={() =>
@@ -66,13 +69,10 @@ const TrialFiles = (props: {
 					<View class="gap-2">
 						<Caption
 							text={
-								data().path +
-								(data().truncated ? tr(" · Truncated", " · 已截断") : "")
+								data().path + (data().truncated ? t("files.truncated") : "")
 							}
 						/>
-						<Text class="text-sm text-foreground">
-							{data().text ?? tr("Binary file", "二进制文件")}
-						</Text>
+						<FilePreview path={data().path} text={data().text} />
 					</View>
 				)}
 			</If>

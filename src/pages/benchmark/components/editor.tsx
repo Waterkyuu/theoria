@@ -1,10 +1,10 @@
 import { signal, Text, View } from "nsh";
-import { Button } from "nsh/base";
+import { Button, Editor as FileEditor } from "nsh/base";
 import { FileDialog } from "nsh/desktop";
 import { Benchmarks } from "theoria-native";
 import { Action, Caption, Field } from "~/components/ui/controls";
 import { notify, refresh } from "~/stores/desktop";
-import { tr } from "~/utils/i18n";
+import { t } from "nsh/i18n";
 import { emptyCase } from "~/utils/benchmark";
 import { useTagSelection, useOperation } from "~/hooks/use-benchmark";
 import {
@@ -47,23 +47,23 @@ const CheckEditor = (props: RowProps<Check>) => {
 		>,
 	) => props.change({ ...props.item, ...change });
 	const titles = () => ({
-		answer: tr("Final answer", "最终答案"),
-		file_exists: tr("File exists", "文件存在"),
-		file_text: tr("File text", "文件文本"),
-		file_json: tr("File JSON", "文件 JSON"),
-		python: tr("Python script", "Python 脚本"),
+		answer: t("benchmark.finalAnswer"),
+		file_exists: t("benchmark.fileExists"),
+		file_text: t("benchmark.fileText"),
+		file_json: t("benchmark.fileJson"),
+		python: t("benchmark.python"),
 	});
 	return (
 		<View class="gap-2 p-3 border border-border rounded-lg">
 			<View class="flex-row items-center justify-between">
 				<Caption text={titles()[props.item.kind]} />
-				<Action label={tr("Remove check", "移除校验")} onPress={props.remove} />
+				<Action label={t("benchmark.removeCheck")} onPress={props.remove} />
 			</View>
 			{"path" in props.item && (
 				<Field
 					value={props.item.path}
 					onChange={(path) => patch({ path })}
-					placeholder={tr("Relative path", "相对路径")}
+					placeholder={t("benchmark.relativePath")}
 				/>
 			)}
 			{"expected" in props.item && (
@@ -73,10 +73,10 @@ const CheckEditor = (props: RowProps<Check>) => {
 					testID="expected-answer"
 					label={
 						props.item.kind === "answer"
-							? tr("Expected answer", "预期答案")
+							? t("benchmark.expectedAnswer")
 							: props.item.kind === "file_json"
-								? tr("Expected JSON", "预期 JSON")
-								: tr("Expected text", "预期文本")
+								? t("benchmark.expectedJson")
+								: t("benchmark.expectedText")
 					}
 					value={props.item.expected}
 					change={(expected) => patch({ expected })}
@@ -104,12 +104,7 @@ const CaseEditor = (props: CaseProps) => {
 		if (
 			files.some((old) => old.path.toLowerCase() === file.path.toLowerCase())
 		) {
-			notify(
-				tr(
-					"A file with this path is already attached.",
-					"已添加相同路径的文件。",
-				),
-			);
+			notify(t("benchmark.duplicatePath"));
 			return;
 		}
 		patch({ inputFiles: files.concat(file) });
@@ -137,26 +132,26 @@ const CaseEditor = (props: CaseProps) => {
 		<View class="gap-6 p-4 border border-border rounded-xl">
 			<View class="flex-row items-center justify-between">
 				<Text class="text-sm font-semibold text-foreground">
-					{tr("Cases ", "用例 ") + (props.index + 1)}
+					{t("benchmark.caseNumber", { count: props.index + 1 })}
 				</Text>
 				<Button
 					class="h-8 px-3 rounded-full justify-center bg-destructive hover:opacity-90 active:opacity-70"
 					onPress={props.remove}
 				>
 					<Text class="text-sm font-medium text-primary-foreground">
-						{tr("Remove case", "删除用例")}
+						{t("benchmark.removeCase")}
 					</Text>
 				</Button>
 			</View>
 			<Labeled
-				label={tr("Case name", "用例名称")}
+				label={t("benchmark.caseName")}
 				testID="case-name"
 				value={props.item.name}
 				change={(name) => patch({ name })}
 				limit={120}
 			/>
 			<Labeled
-				label={tr("Task requirements", "任务要求")}
+				label={t("benchmark.requirements")}
 				testID="case-prompt"
 				value={props.item.prompt}
 				change={(prompt) => patch({ prompt })}
@@ -165,7 +160,7 @@ const CaseEditor = (props: CaseProps) => {
 			/>
 			<View class="max-w-[240px]">
 				<Labeled
-					label={tr("Time limit (minutes)", "限时（分钟）")}
+					label={t("benchmark.timeLimit")}
 					testID="case-timeout"
 					limit={2}
 					value={String(props.item.timeoutMinutes || "")}
@@ -178,33 +173,37 @@ const CaseEditor = (props: CaseProps) => {
 				<View class="gap-2">
 					<View class="flex-row flex-wrap items-center gap-2">
 						<Text class="flex-1 text-sm font-semibold text-foreground">
-							{tr("Starting files", "起始文件")}
+							{t("benchmark.startingFiles")}
 						</Text>
 						<Action
-							label={tr("Create text file", "新建文本文件")}
+							label={t("benchmark.createFile")}
 							onPress={() => writing.set(!writing())}
 						/>
 						<Action
-							label={tr("Add input file", "添加输入文件")}
+							label={t("benchmark.addFile")}
 							onPress={() => pick(false)}
 							disabled={fileAction.busy()}
 						/>
 					</View>
 					<If when={writing()}>
 						<Field
-							placeholder={tr("Relative file path", "相对文件路径")}
+							placeholder={t("benchmark.relativeFilePath")}
 							value={path()}
 							onChange={(v) => path.set(v)}
 						/>
-						<Labeled
-							label={tr("File content", "文件内容")}
+						<Caption text={t("benchmark.fileContent")} />
+						<FileEditor
+							testID="benchmark-file-content"
+							accessibilityLabel={t("benchmark.fileContent")}
+							language={path().trim()}
 							value={text()}
-							change={(v) => text.set(v)}
-							lines={4}
+							onChange={({ value }) => text.set(value)}
+							softWrap
+							class="h-[102px] rounded-lg border border-border text-foreground focus:border-primary"
 						/>
 						<Action
 							primary
-							label={tr("Save input file", "保存输入文件")}
+							label={t("benchmark.saveFile")}
 							disabled={fileAction.busy() || !path().trim()}
 							onPress={() =>
 								fileAction.run(
@@ -221,7 +220,7 @@ const CaseEditor = (props: CaseProps) => {
 									<AssetPreview file={file()} />
 								</View>
 								<Action
-									label={tr("Remove", "移除")}
+									label={t("common.remove")}
 									onPress={() =>
 										patch({
 											inputFiles: props.item.inputFiles.filter(
@@ -236,27 +235,27 @@ const CaseEditor = (props: CaseProps) => {
 				</View>
 				<View class="gap-3">
 					<Text class="text-sm font-semibold text-foreground">
-						{tr("Checks", "校验")}
+						{t("benchmark.checks")}
 					</Text>
 					<View class="flex-row flex-wrap gap-2">
 						<Action
-							label={tr("Answer", "答案")}
+							label={t("benchmark.answer")}
 							onPress={() => add({ kind: "answer", expected: "" })}
 						/>
 						<Action
-							label={tr("File exists", "文件存在")}
+							label={t("benchmark.fileExists")}
 							onPress={() => add({ kind: "file_exists", path: "" })}
 						/>
 						<Action
-							label={tr("File text", "文件文本")}
+							label={t("benchmark.fileText")}
 							onPress={() => add({ kind: "file_text", path: "", expected: "" })}
 						/>
 						<Action
-							label={tr("File JSON", "文件 JSON")}
+							label={t("benchmark.fileJson")}
 							onPress={() => add({ kind: "file_json", path: "", expected: "" })}
 						/>
 						<Action
-							label={tr("Python script", "Python 脚本")}
+							label={t("benchmark.python")}
 							onPress={() => pick(true)}
 							disabled={fileAction.busy()}
 						/>
@@ -334,7 +333,7 @@ const Editor = (
 				if (result) {
 					refresh();
 					props.navigate({ name: "overview", detail: result });
-				} else if (!publish) notify(tr("Draft saved.", "草稿已保存。"));
+				} else if (!publish) notify(t("drafts.saved"));
 				else notify(issues()[0].field + " · " + issues()[0].code);
 			},
 		);
@@ -342,21 +341,19 @@ const Editor = (
 		<View class="gap-6">
 			<View class="flex-row items-center justify-between">
 				<Text class="text-2xl font-semibold text-foreground">
-					{doc
-						? doc.name || tr("Untitled draft", "未命名草稿")
-						: tr("New benchmark", "新建 Benchmark")}
+					{doc ? doc.name || t("drafts.untitled") : t("catalog.newBenchmark")}
 				</Text>
 				<CreateTag created={tag.created} />
 			</View>
 			<Labeled
-				label={tr("Name", "名称")}
+				label={t("common.name")}
 				testID="benchmark-name"
 				limit={80}
 				value={name()}
 				change={(v) => name.set(v)}
 			/>
 			<Labeled
-				label={tr("Description", "描述")}
+				label={t("common.description")}
 				testID="benchmark-description"
 				limit={1000}
 				lines={3}
@@ -366,16 +363,9 @@ const Editor = (
 			<Tags tags={tag.tags() ?? []} selected={tag.selected} />
 			<View class="gap-2">
 				<Text class="text-lg font-semibold text-foreground">
-					{tr("Cases", "用例")}
+					{t("benchmark.cases")}
 				</Text>
-				{!external && (
-					<Caption
-						text={tr(
-							"Add public starting files and one or more automatic checks. All checks must pass.",
-							"添加公开的起始文件及至少一项自动校验。所有校验均须通过。",
-						)}
-					/>
-				)}
+				{!external && <Caption text={t("benchmark.casesHelp")} />}
 			</View>
 			<Each of={cases()} key="index">
 				{(item, i) => (
@@ -396,7 +386,7 @@ const Editor = (
 			</Each>
 			<View class="self-start">
 				<Action
-					label={tr("Add case", "添加用例")}
+					label={t("benchmark.addCase")}
 					disabled={cases().length >= 100}
 					onPress={() =>
 						cases.update((items) => items.concat(emptyCase(external)))
@@ -411,13 +401,13 @@ const Editor = (
 			<View class="flex-row justify-end gap-2 border-t border-border py-4">
 				<Action
 					disabled={saving.busy()}
-					label={tr("Save draft", "保存草稿")}
+					label={t("benchmark.saveDraft")}
 					onPress={() => save(false)}
 				/>
 				<Action
 					disabled={saving.busy() || !tag.selected() || !cases().length}
 					primary
-					label={tr("Publish", "发布")}
+					label={t("benchmark.publish")}
 					onPress={() => save(true)}
 				/>
 			</View>

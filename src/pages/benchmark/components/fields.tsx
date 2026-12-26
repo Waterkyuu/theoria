@@ -1,3 +1,4 @@
+import { FilePreview } from "~/components/ui/file-preview";
 import { signal, Text, View, type Signal } from "nsh";
 import { Button, Input, Popover, Select } from "nsh/base";
 import { Icon } from "nsh-icon";
@@ -21,7 +22,7 @@ import {
 } from "nsh-icon-lucide";
 import { Benchmarks } from "theoria-native";
 import { Action, Caption } from "~/components/ui/controls";
-import { tr } from "~/utils/i18n";
+import { t } from "nsh/i18n";
 import { useOperation } from "~/hooks/use-benchmark";
 import { type Asset, type Tag } from "~/types/benchmark";
 
@@ -123,7 +124,7 @@ const CreateTag = (props: {
 			trigger={
 				<Button class="rounded-full border border-border h-8 px-3 justify-center hover:bg-muted active:opacity-70">
 					<Text class="text-sm font-medium text-foreground">
-						{tr("Create tag", "创建标签")}
+						{t("tags.create")}
 					</Text>
 				</Button>
 			}
@@ -131,7 +132,7 @@ const CreateTag = (props: {
 			<View class="gap-3 p-5 w-[300px] rounded-xl bg-background border border-border shadow-lg">
 				<Labeled
 					testID="tag-name"
-					label={tr("Tag name", "标签名称")}
+					label={t("tags.name")}
 					value={name()}
 					change={(v) => name.set(v)}
 					limit={40}
@@ -153,7 +154,7 @@ const CreateTag = (props: {
 				<Action
 					primary
 					disabled={create.busy() || !name().trim()}
-					label={tr("Confirm", "确认")}
+					label={t("common.confirm")}
 					onPress={() =>
 						create.run(
 							() => Benchmarks.createTag(name(), icon()),
@@ -175,11 +176,11 @@ const CreateTag = (props: {
  */
 const Tags = (props: TagProps) => (
 	<View class="w-full max-w-96 gap-2">
-		<Text class="text-sm text-foreground">{tr("Tag", "标签")}</Text>
+		<Text class="text-sm text-foreground">{t("tags.label")}</Text>
 		<Select
 			items={props.tags.map((tag) => ({ title: tag.name, value: tag.id }))}
 			value={props.selected()}
-			accessibilityLabel={tr("Tag", "标签")}
+			accessibilityLabel={t("tags.label")}
 			onChange={(e) => props.selected.set(e.value)}
 			popupClass="bg-background border border-border rounded-xl p-1 shadow-lg"
 			itemClass="h-9 px-3 rounded-lg text-sm text-foreground hover:bg-muted active:bg-muted"
@@ -187,7 +188,7 @@ const Tags = (props: TagProps) => (
 				<View class="h-10 rounded-lg border border-border flex-row items-center justify-between px-3">
 					<Text class="text-sm text-foreground">
 						{props.tags.find((tag) => tag.id === props.selected())?.name ??
-							tr("Choose a tag", "选择标签")}
+							t("tags.choose")}
 					</Text>
 					<Icon icon={ChevronDown} />
 				</View>
@@ -222,14 +223,11 @@ const AssetPreview = (props: {
 					<View class="gap-1">
 						<Caption
 							text={
-								data().sizeBytes +
-								" bytes" +
-								(data().truncated ? tr(" · Truncated", " · 已截断") : "")
+								t("files.size", { count: data().sizeBytes }) +
+								(data().truncated ? t("files.truncated") : "")
 							}
 						/>
-						<Text class="text-sm text-foreground">
-							{data().text ?? tr("Binary file", "二进制文件")}
-						</Text>
+						<FilePreview path={props.file.path} text={data().text} />
 					</View>
 				)}
 			</If>
