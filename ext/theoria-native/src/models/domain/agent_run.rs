@@ -257,7 +257,7 @@ impl AgentRunMetricsCollector {
 
 #[cfg(test)]
 mod tests {
-    use super::{AgentRunMetricsCollector, TokenUsage, MAX_TOOL_PAYLOAD_CHARS};
+    use super::{AgentRunMetricsCollector, MAX_TOOL_PAYLOAD_CHARS, TokenUsage};
     use std::time::Duration;
 
     #[test]

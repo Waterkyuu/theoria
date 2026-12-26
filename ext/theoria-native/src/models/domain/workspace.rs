@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 /// Ownership model for a reusable Workspace input template.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, nsh_core::prelude::PropEnum)]
 pub(crate) enum WorkspaceSourceKind {
     External,
     Managed,

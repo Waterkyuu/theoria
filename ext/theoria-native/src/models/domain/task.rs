@@ -1,7 +1,7 @@
-use crate::domain::agent_kind::AgentKind;
+use crate::models::domain::agent_kind::AgentKind;
 
 /// Persisted lifecycle shared by Tasks and their Agent Executions.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, nsh_core::prelude::PropEnum)]
 pub(crate) enum TaskStatus {
     Preparing,
     Running,
@@ -12,6 +12,20 @@ pub(crate) enum TaskStatus {
 }
 
 impl TaskStatus {
+    /// Live work takes precedence. A waiting sibling still needs user input even if another failed.
+    pub(crate) fn aggregate(agents: &[Self]) -> Option<Self> {
+        [
+            Self::Running,
+            Self::Preparing,
+            Self::Waiting,
+            Self::Failed,
+            Self::Stopped,
+            Self::Completed,
+        ]
+        .into_iter()
+        .find(|status| agents.contains(status))
+    }
+
     /// Returns the stable SQLite and desktop identifier.
     pub(crate) const fn as_str(self) -> &'static str {
         match self {
@@ -39,7 +53,7 @@ impl TaskStatus {
 }
 
 /// Determines which business owns a task's inputs and execution lifecycle.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, nsh_core::prelude::PropEnum)]
 pub(crate) enum TaskKind {
     Work,
     Benchmark,
@@ -113,13 +127,80 @@ pub(crate) struct TaskAgent {
     pub(crate) updated_at_ms: i64,
 }
 
+/// Access granted to the isolated files of a task.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[derive(nsh_core::prelude::PropEnum)]
+pub(crate) enum FileAccess {
+    #[prop(rename = "read_only")]
+    ReadOnly,
+    #[prop(rename = "allow_edits")]
+    AllowEdits,
+}
+
+impl FileAccess {
+    pub(crate) fn parse(value: &str) -> Option<Self> {
+        match value {
+            "read_only" => Some(Self::ReadOnly),
+            "allow_edits" => Some(Self::AllowEdits),
+            _ => None,
+        }
+    }
+
+    pub(crate) const fn as_str(self) -> &'static str {
+        match self {
+            Self::ReadOnly => "read_only",
+            Self::AllowEdits => "allow_edits",
+        }
+    }
+}
+
+/// Policy for commands requested by an agent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[derive(nsh_core::prelude::PropEnum)]
+pub(crate) enum CommandExecution {
+    Deny,
+    Ask,
+    Allow,
+}
+
+impl CommandExecution {
+    pub(crate) fn parse(value: &str) -> Option<Self> {
+        match value {
+            "deny" => Some(Self::Deny),
+            "ask" => Some(Self::Ask),
+            "allow" => Some(Self::Allow),
+            _ => None,
+        }
+    }
+
+    pub(crate) const fn as_str(self) -> &'static str {
+        match self {
+            Self::Deny => "deny",
+            Self::Ask => "ask",
+            Self::Allow => "allow",
+        }
+    }
+}
+
 /// Frozen file and command permissions for one Task.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct TaskPermissions {
     /// Whether an Agent may edit its isolated workspace.
-    pub(crate) file_access: String,
+    pub(crate) file_access: FileAccess,
     /// Whether an Agent may execute commands.
-    pub(crate) command_execution: String,
+    pub(crate) command_execution: CommandExecution,
+}
+
+impl TaskPermissions {
+    /// Validate the two persisted permission columns at the database boundary.
+    pub(crate) fn parse(file_access: &str, command_execution: &str) -> Option<Self> {
+        Some(Self {
+            file_access: FileAccess::parse(file_access)?,
+            command_execution: CommandExecution::parse(command_execution)?,
+        })
+    }
 }
 
 /// Project Skill folder captured into one Task Baseline.
