@@ -1,7 +1,16 @@
 import { useQuery } from "~/hooks/use-query";
 import { skillLibrary } from "~/queries/skill";
 import { batch, computed, Scroll, signal, Text, View } from "nsh";
-import { AlertDialog, Button, Checkbox, Input, Popover } from "nsh/base";
+import {
+	AlertDialog,
+	Button,
+	Checkbox,
+	Input,
+	Pagination,
+	Popover,
+	Radio,
+	RadioGroup,
+} from "nsh/base";
 import { FileDialog } from "nsh/desktop";
 import { Icon } from "nsh-icon";
 import { Check, Plus, Puzzle, RefreshCw, Trash2 } from "nsh-icon-lucide";
@@ -16,7 +25,7 @@ import {
 } from "~/components/ui/controls";
 import { refresh, Workspaces } from "~/stores/desktop";
 import { report } from "~/utils/error";
-import { tr } from "~/utils/i18n";
+import { t } from "nsh/i18n";
 import { SkillEditor } from "./components/skill-editor";
 import type { Document, Editor } from "~/types/skill";
 
@@ -36,11 +45,11 @@ const SkillLibrary = () => {
 	const page = signal(0);
 	const library = useQuery(skillLibrary);
 	const labels = (): Record<string, string> => ({
-		all: tr("All", "全部"),
-		mounted: tr("Mounted", "已挂载"),
+		all: t("skills.all"),
+		mounted: t("skills.mounted"),
 		git: "Git",
-		platform: tr("Platform created", "平台创建"),
-		local_folder: tr("File import", "文件导入"),
+		platform: t("skills.platform"),
+		local_folder: t("skills.local"),
 	});
 	const rows = computed(() => {
 		const needle = query().trim().toLowerCase();
@@ -88,22 +97,17 @@ const SkillLibrary = () => {
 	const edit = async (id: string) => {
 		const document = (await Skills.read(id)) as Document;
 		if (!Object.hasOwn(document.files, "SKILL.md")) {
-			report(
-				tr(
-					"This skill has no editable SKILL.md.",
-					"此技能没有可编辑的 SKILL.md。",
-				),
-			);
+			report(t("skills.missingManifest"));
 			return;
 		}
 		editor.set({ id, document });
 	};
 	const remove = async () => {
 		const result = await AlertDialog.show({
-			title: tr("Remove selected skills?", "移除所选技能？"),
+			title: t("skills.removeConfirmation"),
 			actions: [
-				{ id: "cancel", label: tr("Cancel", "取消"), role: "cancel" },
-				{ id: "remove", label: tr("Remove", "移除"), role: "destructive" },
+				{ id: "cancel", label: t("common.cancel"), role: "cancel" },
+				{ id: "remove", label: t("common.remove"), role: "destructive" },
 			],
 		});
 		if (result.action === "remove")
@@ -154,7 +158,7 @@ const SkillLibrary = () => {
 				<If when={item.source === "git"}>
 					<Button
 						disabled={busy()}
-						accessibilityLabel={tr("Update", "更新")}
+						accessibilityLabel={t("skills.update")}
 						onPress={() => change(() => Skills.updateGit(item.id))}
 					>
 						<Icon icon={RefreshCw} />
@@ -165,22 +169,20 @@ const SkillLibrary = () => {
 				<Caption
 					text={
 						item.mounts.length
-							? item.mounts.length + " " + tr("mounted", "已挂载")
-							: tr("Not mounted", "未挂载")
+							? t("skills.mountCount", { count: item.mounts.length })
+							: t("skills.notMounted")
 					}
 				/>
 			</View>
 			<View class="w-[89px]">
 				<Action
-					label={
-						item.mounts.length ? tr("Manage", "管理") : tr("Mount", "挂载")
-					}
+					label={item.mounts.length ? t("skills.manage") : t("catalog.mount")}
 					onPress={() => managing.set(item.id)}
 				/>
 			</View>
 		</View>
 	);
-	const title = () => tr("Skills", "技能");
+	const title = () => t("skills.title");
 	return (
 		<If
 			when={editor()}
@@ -200,10 +202,7 @@ const SkillLibrary = () => {
 								<View class="flex-1 gap-2">
 									<Heading title={title()} />
 									<Text class="text-[15px] leading-5 text-secondary-foreground">
-										{tr(
-											"A reusable library of capabilities. Mount a skill into one or more Workspaces when needed",
-											"可复用的能力库。需要时可将技能挂载到一个或多个工作区",
-										)}
+										{t("skills.description")}
 									</Text>
 								</View>
 								<Popover
@@ -217,9 +216,7 @@ const SkillLibrary = () => {
 											class="h-9 flex-row items-center gap-1 rounded-[8px] bg-primary px-4 text-primary-foreground hover:opacity-85"
 										>
 											<Icon icon={Plus} />
-											<Text class="text-sm font-medium">
-												{tr("Add skill", "添加技能")}
-											</Text>
+											<Text class="text-sm font-medium">{t("skills.add")}</Text>
 										</Button>
 									}
 								>
@@ -229,25 +226,22 @@ const SkillLibrary = () => {
 											else={
 												<View class="gap-1">
 													<Action
-														label={tr("Create in Theoria", "在 Theoria 中创建")}
+														label={t("skills.createInApp")}
 														onPress={() => panel.set("create")}
 													/>
 													<Action
-														label={tr(
-															"Import local folder",
-															"从本地文件夹导入",
-														)}
+														label={t("skills.importFolder")}
 														onPress={() => folder().catch(report)}
 													/>
 													<Action
-														label={tr("Import from Git", "从 Git 链接导入")}
+														label={t("skills.importGit")}
 														onPress={() => panel.set("git")}
 													/>
 												</View>
 											}
 										>
 											<Action
-												label={tr("Simple creation", "简单创建")}
+												label={t("skills.simple")}
 												onPress={() =>
 													batch(() => {
 														panel.set(null);
@@ -256,7 +250,7 @@ const SkillLibrary = () => {
 												}
 											/>
 											<Action
-												label={tr("Create in editor", "编辑器创建")}
+												label={t("skills.createInEditor")}
 												onPress={() =>
 													batch(() => {
 														panel.set(null);
@@ -279,19 +273,22 @@ const SkillLibrary = () => {
 							</View>
 							<Input
 								class="mt-[18px] h-10 max-w-[520px] rounded-lg border border-border px-[14px] text-sm text-foreground placeholder:text-accent-foreground focus:border-primary"
-								placeholder={tr(
-									"Search by name, source, or capability",
-									"按名称、来源或能力搜索",
-								)}
+								placeholder={t("skills.search")}
 								value={query()}
 								onChange={(e) => {
 									query.set(e.value);
 									page.set(0);
 								}}
 							/>
-							<View class="mt-4 flex-row flex-wrap gap-2">
+							<RadioGroup
+								axis="horizontal"
+								accessibilityLabel={t("skills.source")}
+								class="mt-4 flex-row flex-wrap gap-2"
+							>
 								{Object.entries(labels()).map(([key, label]) => (
-									<Button
+									<Radio
+										checked={filter() === key}
+										accessibilityLabel={label}
 										class="h-8 justify-center rounded-full border px-3 hover:opacity-80"
 										classList={{
 											"border-primary bg-primary text-primary-foreground":
@@ -299,15 +296,15 @@ const SkillLibrary = () => {
 											"border-border text-secondary-foreground":
 												key !== filter(),
 										}}
-										onPress={() => {
+										onChange={() => {
 											filter.set(key);
 											page.set(0);
 										}}
 									>
 										<Text class="text-[13px] font-medium">{label}</Text>
-									</Button>
+									</Radio>
 								))}
-							</View>
+							</RadioGroup>
 							<View
 								testID="skills-table"
 								class="mt-[22px] rounded-[20px] bg-table-surface p-1"
@@ -315,20 +312,17 @@ const SkillLibrary = () => {
 								<View class="h-8 flex-row items-center gap-3 px-3 text-secondary-foreground">
 									{selection(
 										visible().map((item) => item.id),
-										tr("Select page", "全选本页"),
+										t("skills.selectPage"),
 									)}
-									<Text class="flex-1 text-xs">{tr("Skill", "技能")}</Text>
-									<Text class="w-[14.4%] text-xs">{tr("Source", "来源")}</Text>
+									<Text class="flex-1 text-xs">{t("skills.skill")}</Text>
+									<Text class="w-[14.4%] text-xs">{t("skills.source")}</Text>
 									<Text class="w-[18.8%] text-xs">
-										{tr("Workspaces", "工作区")}
+										{t("skills.workspaces")}
 									</Text>
 									<Button
 										class="w-[89px] items-end disabled:opacity-30"
 										disabled={!selected().length || busy()}
-										accessibilityLabel={tr(
-											"Remove selected skills",
-											"移除所选技能",
-										)}
+										accessibilityLabel={t("skills.removeSelected")}
 										onPress={() => remove().catch(report)}
 									>
 										<Icon icon={Trash2} />
@@ -340,8 +334,8 @@ const SkillLibrary = () => {
 											<Caption
 												text={
 													library().isPending
-														? tr("Loading…", "加载中…")
-														: tr("No matching skills", "没有匹配的技能")
+														? t("common.loading")
+														: t("skills.empty")
 												}
 											/>
 										</View>
@@ -350,35 +344,35 @@ const SkillLibrary = () => {
 								</View>
 							</View>
 							<If when={pages() > 1}>
-								<View class="mt-4 flex-row justify-end gap-2 items-center">
-									<Action
-										label={tr("Previous", "上一页")}
-										disabled={!current()}
-										onPress={() => page.set(current() - 1)}
-									/>
+								<Pagination
+									compact
+									page={current() + 1}
+									totalPages={pages()}
+									accessibilityLabel={t("skills.title")}
+									previousAccessibilityLabel={t("common.previous")}
+									nextAccessibilityLabel={t("common.next")}
+									class="mt-4 justify-end gap-2 items-center"
+									itemClass="rounded-md border border-border px-3 py-2 text-sm text-foreground hover:bg-muted disabled:opacity-40"
+									onChange={(event) => page.set(event.page - 1)}
+								>
 									<Caption text={String(current() + 1) + " / " + pages()} />
-									<Action
-										label={tr("Next", "下一页")}
-										disabled={current() + 1 >= pages()}
-										onPress={() => page.set(current() + 1)}
-									/>
-								</View>
+								</Pagination>
 							</If>
 						</View>
 					</Scroll>
 					<If when={panel() === "git"}>
 						<Modal
-							title={tr("Import from Git", "从 Git 链接导入")}
+							title={t("skills.importGit")}
 							busy={busy()}
 							close={() => panel.set(null)}
 						>
 							<Field
 								value={url()}
 								onChange={url.set}
-								placeholder={tr("Git repository URL", "Git 仓库地址")}
+								placeholder={t("skills.repository")}
 							/>
 							<Action
-								label={tr("Import", "导入")}
+								label={t("skills.import")}
 								primary
 								disabled={busy() || !url().trim()}
 								onPress={() => change(() => Skills.importGit(url()))}
@@ -394,9 +388,7 @@ const SkillLibrary = () => {
 							>
 								<Scroll class="max-h-[320px]">
 									<If when={!spaces().length}>
-										<Caption
-											text={tr("Create a workspace first.", "请先创建工作区")}
-										/>
+										<Caption text={t("skills.noWorkspaces")} />
 									</If>
 									{spaces().map((space) => (
 										<View class="flex-row items-center justify-between py-2">
@@ -405,8 +397,8 @@ const SkillLibrary = () => {
 												disabled={busy()}
 												label={
 													skill().mounts.includes(space.id)
-														? tr("Unmount", "取消挂载")
-														: tr("Mount", "挂载")
+														? t("benchmark.unmount")
+														: t("catalog.mount")
 												}
 												onPress={() =>
 													change(() =>
@@ -422,7 +414,7 @@ const SkillLibrary = () => {
 									))}
 								</Scroll>
 								<Action
-									label={tr("Done", "完成")}
+									label={t("skills.done")}
 									onPress={() => managing.set(null)}
 								/>
 							</Modal>

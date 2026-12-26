@@ -1,5 +1,5 @@
-import { signal, Scroll, View } from "nsh";
-import { Input } from "nsh/base";
+import { signal, Scroll, Text, View } from "nsh";
+import { Editor, Input, Tabs, Tab } from "nsh/base";
 import { Skills } from "theoria-native";
 import {
 	Action,
@@ -10,8 +10,8 @@ import {
 } from "~/components/ui/controls";
 import { refresh } from "~/stores/desktop";
 import { report } from "~/utils/error";
-import { tr } from "~/utils/i18n";
-import type { Editor } from "~/types/skill";
+import { t } from "nsh/i18n";
+import type { Editor as SkillDraft } from "~/types/skill";
 
 /**
  * Save the whole snapshot so switching tabs or editing Markdown never drops binary files.
@@ -19,16 +19,14 @@ import type { Editor } from "~/types/skill";
  * @example
  * <SkillEditor draft={draft} close={close} />
  */
-const SkillEditor = (props: { draft: Editor; close: () => void }) => {
+const SkillEditor = (props: { draft: SkillDraft; close: () => void }) => {
 	const { id, document } = props.draft;
 	const name = signal("");
 	const description = signal("");
 	const path = signal("SKILL.md");
 	const content = signal(document?.files["SKILL.md"] ?? "");
 	const busy = signal(false);
-	const title = document
-		? tr("Edit skill", "编辑技能")
-		: tr("Create skill", "创建技能");
+	const title = document ? t("skills.edit") : t("skills.create");
 	const save = async () => {
 		busy.set(true);
 		try {
@@ -54,29 +52,35 @@ const SkillEditor = (props: { draft: Editor; close: () => void }) => {
 					<Heading title={title} />
 					<View class="gap-4 rounded-[12px] border border-border bg-card p-6">
 						{document ? (
-							<View class="flex-row flex-wrap gap-2">
+							<Tabs
+								class="flex-row flex-wrap gap-2"
+								accessibilityLabel={t("skills.files")}
+							>
 								{Object.keys(document.files).map((file) => (
-									<Action
-										label={file}
-										primary={path() === file}
+									<Tab
+										accessibilityLabel={file}
+										selected={path() === file}
+										class="justify-center rounded-md border border-border px-3 py-2 text-foreground hover:bg-muted selected:bg-primary selected:text-primary-foreground selected:border-primary"
 										onPress={() => {
 											document.files[path()] = content();
 											path.set(file);
 											content.set(document.files[file]);
 										}}
-									/>
+									>
+										<Text class="text-sm">{file}</Text>
+									</Tab>
 								))}
-							</View>
+							</Tabs>
 						) : (
 							<View class="gap-3">
-								<Caption text={tr("Skill name", "技能名称")} />
+								<Caption text={t("skills.name")} />
 								<Field
 									testID="skill-name"
 									value={name()}
 									onChange={name.set}
-									placeholder={tr("Skill name", "技能名称")}
+									placeholder={t("skills.name")}
 								/>
-								<Caption text={tr("Description", "描述")} />
+								<Caption text={t("common.description")} />
 								<Input
 									testID="skill-description"
 									value={description()}
@@ -86,22 +90,28 @@ const SkillEditor = (props: { draft: Editor; close: () => void }) => {
 								/>
 							</View>
 						)}
-						<Caption text={tr("Main content", "主要内容")} />
-						<Input
-							testID="skill-content"
-							value={content()}
-							onChange={(e) => content.set(e.value)}
-							multiline
-							class="h-72 rounded-md border border-input px-3 py-2 text-sm text-foreground focus:border-primary"
-						/>
+						<Caption text={t("skills.content")} />
+						<Each of={[path()]} key={(file) => file}>
+							{(file) => (
+								<Editor
+									testID="skill-content"
+									accessibilityLabel={t("skills.content")}
+									language={file()}
+									value={content()}
+									onChange={({ value }) => content.set(value)}
+									softWrap
+									class="h-72 rounded-md border border-input bg-background text-foreground focus:border-primary"
+								/>
+							)}
+						</Each>
 						<View class="flex-row justify-end gap-2">
 							<Action
-								label={tr("Cancel", "取消")}
+								label={t("common.cancel")}
 								disabled={busy()}
 								onPress={props.close}
 							/>
 							<Action
-								label={tr("Save", "保存")}
+								label={t("workspace.save")}
 								disabled={busy()}
 								primary
 								onPress={save}
