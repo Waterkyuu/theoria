@@ -4,12 +4,26 @@
 	"packageManager": "bun@1.5.0",
 	"scripts": {
 		"dev": "nsh run",
-		"typecheck": "nsh check",
-		"check": "bun lint src && bun fmt --check src ext/theoria-native/src/i18n/locales && nsh check",
+		"fmt": "bun run client-desktop:fmt && bun run rust:fmt",
+		"format": "bun run fmt",
+		"lint": "bun run client-desktop:lint && bun run rust:lint",
+		"typecheck": "bun run client-desktop:typecheck && bun run rust:typecheck",
+		"check": "bun run client-desktop:check && bun run rust:check",
 		"test": "nsh test",
 		"build": "nsh build --release",
 		"package": "nsh package",
-		"format": "bun fmt src ext/theoria-native/src/i18n/locales"
+		"client-desktop:fmt": "bun fmt --no-script src ext/theoria-native/src/config/locales",
+		"client-desktop:fmt:check": "bun fmt --no-script --check src ext/theoria-native/src/config/locales",
+		"client-desktop:lint": "bun lint --no-script src",
+		"client-desktop:typecheck": "nsh check",
+		"client-desktop:check": "bun run client-desktop:fmt:check && bun run client-desktop:lint && bun run client-desktop:typecheck",
+		"rust:fmt": "cargo fmt --all",
+		"rust:fmt:check": "cargo fmt --all -- --check",
+		"rust:lint": "cargo clippy --locked --all-targets --all-features -- -D warnings",
+		"rust:typecheck": "cargo check --locked --all-targets --all-features",
+		"rust:check": "bun run rust:fmt:check && bun run rust:lint && bun run rust:typecheck",
+		"rust:test": "cargo test --locked --all-features",
+		"rust:build": "cargo build --locked --release"
 	},
 	"dependencies": {
 		"@tanstack/query-core": "5.108.10"

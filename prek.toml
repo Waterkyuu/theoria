@@ -6,7 +6,7 @@ repo = "local"
 id = "rustfmt"
 name = "Check Rust formatting"
 language = "system"
-entry = "cargo fmt --all -- --check"
+entry = "bun run rust:fmt:check"
 files = '^ext/theoria-native/(src|tests)/.*\.rs$'
 pass_filenames = false
 
@@ -14,7 +14,7 @@ pass_filenames = false
 id = "clippy"
 name = "Lint Rust targets"
 language = "system"
-entry = "cargo clippy --locked --all-targets --all-features -- -D warnings"
+entry = "bun run rust:lint"
 files = '^ext/theoria-native/(src|tests)/.*\.rs$'
 pass_filenames = false
 
@@ -22,7 +22,7 @@ pass_filenames = false
 id = "cargo-check"
 name = "Check Rust manifests"
 language = "system"
-entry = "cargo check --locked --all-targets --all-features"
+entry = "bun run rust:typecheck"
 files = '^(Cargo\.(lock|toml)|ext/theoria-native/Cargo\.toml)$'
 pass_filenames = false
 
@@ -30,7 +30,7 @@ pass_filenames = false
 id = "bun-lint"
 name = "Lint the frontend"
 language = "system"
-entry = "bun lint src"
+entry = "bun run client-desktop:lint"
 files = '^(src/.*\.tsx?|bunfig\.toml)$'
 pass_filenames = false
 
@@ -38,14 +38,14 @@ pass_filenames = false
 id = "bun-fmt"
 name = "Check frontend formatting"
 language = "system"
-entry = "bun fmt --check src ext/theoria-native/src/i18n/locales"
-files = '^(src/.*\.(tsx?|json)|ext/theoria-native/src/i18n/locales/.*\.json|bunfig\.toml)$'
+entry = "bun run client-desktop:fmt:check"
+files = '^(src/.*\.(tsx?|json)|ext/theoria-native/src/config/locales/.*\.json|bunfig\.toml)$'
 pass_filenames = false
 
 [[repos.hooks]]
 id = "nsh-check"
 name = "Check the NSH frontend and native bindings"
 language = "system"
-entry = "nsh check"
-files = '^(src/.*\.(tsx?|json)|ext/theoria-native/src/i18n/locales/.*\.json|nsh\.(json|lock)|ext/theoria-native/(src/.*\.rs|Cargo\.toml)|Cargo\.(lock|toml))$'
+entry = "bun run client-desktop:typecheck"
+files = '^(src/.*\.(tsx?|json)|ext/theoria-native/src/config/locales/.*\.json|nsh\.(json|lock)|ext/theoria-native/(src/.*\.rs|Cargo\.toml)|Cargo\.(lock|toml))$'
 pass_filenames = false

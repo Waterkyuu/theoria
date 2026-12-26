@@ -73,7 +73,7 @@ jobs:
       - name: Validate TSX and test the native desktop
         run: |
           bun install
-          bun run check
+          bun run client-desktop:check
           bun run test
           bun run build
 
@@ -83,4 +83,4 @@ jobs:
 
       - name: Test container verifier isolation and publication
         if: runner.os == 'Linux'
-        run: cargo test --locked --all-features adapters::benchmark_verifier::tests::python_validator_ -- --ignored
+        run: cargo test --locked --all-features libs::benchmark_verifier::tests::python_validator_ -- --ignored
