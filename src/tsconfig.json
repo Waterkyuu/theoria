@@ -1,0 +1,12 @@
+{
+	"extends": "./.nsh/tsconfig.json",
+	"compilerOptions": {
+		"strict": true,
+		"noFallthroughCasesInSwitch": true,
+		"noUnusedLocals": true,
+		"noUnusedParameters": true,
+		"resolveJsonModule": true,
+		"useDefineForClassFields": true
+	},
+	"include": ["**/*.ts", "**/*.tsx"]
+}

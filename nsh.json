@@ -1,0 +1,19 @@
+{
+	"name": "Theoria",
+	"id": "com.theoria.desktop",
+	"version": "0.1.0",
+	"build": 1,
+	"entry": "src/App.tsx",
+	"theme": "src/theme.json",
+	"icon": "assets/icons/icon.png",
+	"capabilities": {
+		"windows": true,
+		"picker": true,
+		"clipboard": true
+	},
+	"dependencies": {
+		"theoria-native": { "path": "ext/theoria-native" },
+		"nsh-icon": "0.2.6",
+		"nsh-icon-lucide": "0.2.6"
+	}
+}

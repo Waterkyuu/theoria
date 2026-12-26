@@ -1,0 +1,14 @@
+{
+	"name": "theoria",
+	"private": true,
+	"packageManager": "bun@1.5.0",
+	"scripts": {
+		"dev": "nsh run",
+		"typecheck": "nsh check",
+		"check": "bun lint src && bun fmt --check src && nsh check",
+		"test": "nsh test",
+		"build": "nsh build --release",
+		"package": "nsh package",
+		"format": "bun fmt src"
+	}
+}
