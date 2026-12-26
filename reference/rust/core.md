@@ -1,10 +1,10 @@
 # Rust core rules
 
-Read this file before changing Rust source under `src/`.
+Read this file before changing Rust source under `ext/theoria-native/src/`.
 
 ## Architecture
 
-- Keep the entrypoint small. Compose native views in `src/desktop/` and pass typed values to
+- Keep the entrypoint small. Expose native modules through `src/bridge/` and pass typed values to
   services. Keep NSH element handles, signals, and lifecycle owners on the engine thread.
 - Keep business rules in the domain or owning service. Put integration and persistence logic at
   their respective boundaries. Extract shared code when it represents meaningful reuse or isolates

@@ -1,6 +1,7 @@
 # Theoria Agent Coding Guidance
 
-Follow [the Rust desktop guidance](src/AGENTS.md) for the native application.
+Follow [the TypeScript guidance](src/AGENTS.md) for the NSH frontend and
+[the Rust guidance](ext/AGENTS.md) for native services.
 
 ## Core shared coding rules
 
