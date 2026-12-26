@@ -41,14 +41,7 @@ type InputProps = {
 	lines?: number;
 };
 
-type Preview = {
-	/** Text prefix, absent for binary files. */
-	text: string | null;
-	/** Whether the text omits trailing bytes. */
-	truncated: boolean;
-	/** Full file size before truncation. */
-	sizeBytes: number;
-};
+import type { AssetPreview as Preview } from "theoria-native";
 
 type TagProps = {
 	/** Available classifications. */
@@ -159,7 +152,7 @@ const CreateTag = (props: {
 						create.run(
 							() => Benchmarks.createTag(name(), icon()),
 							(row) => {
-								props.created(row as Tag);
+								props.created(row);
 								name.set("");
 								open.set(false);
 							},
@@ -212,7 +205,7 @@ const AssetPreview = (props: {
 		if (open() && !file())
 			load.run(
 				() => Benchmarks.assetPreview(props.file.assetId),
-				(value) => file.set(value as Preview),
+				(value) => file.set(value),
 			);
 	};
 	return (

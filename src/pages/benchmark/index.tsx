@@ -15,7 +15,6 @@ import {
 	type Case,
 	type PageProps,
 	type Detail,
-	type Draft,
 	type Navigate,
 	type Screen,
 	type Summary,
@@ -70,7 +69,7 @@ const MountPicker = (
 								(data) => {
 									workspace.set(item.id);
 									refresh();
-									props.navigate({ name: "mounted", mount: data as Mount });
+									props.navigate({ name: "mounted", mount: data });
 								},
 							)
 						}
@@ -147,9 +146,9 @@ const Overview = (
 	const { summary, document } = detail;
 	const action = useOperation();
 	const personal = summary.author === "myself";
-	function update(data: unknown) {
+	function update(data: Mount) {
 		refresh();
-		navigate({ name: "mounted", mount: data as Mount });
+		navigate({ name: "mounted", mount: data });
 	}
 	async function remove() {
 		const result = await AlertDialog.show({
@@ -249,8 +248,7 @@ const Overview = (
 													benchmarkId: personal ? summary.id : null,
 													document,
 												}),
-											(value) =>
-												navigate({ name: "editor", draft: value as Draft }),
+											(value) => navigate({ name: "editor", draft: value }),
 										)
 									}
 								/>

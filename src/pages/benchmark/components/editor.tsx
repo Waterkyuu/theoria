@@ -12,7 +12,6 @@ import {
 	type Case,
 	type Check,
 	type PageProps,
-	type Detail,
 	type Document,
 	type Draft,
 	type Issue,
@@ -120,7 +119,7 @@ const CaseEditor = (props: CaseProps) => {
 				const source = await FileDialog.openFile();
 				if (!source) return null;
 				const filename = source.split(/[\\/]/).pop()!;
-				return (await Benchmarks.importAsset(source, filename)) as Asset;
+				return await Benchmarks.importAsset(source, filename);
 			},
 			(file) => {
 				if (!file) return;
@@ -208,7 +207,7 @@ const CaseEditor = (props: CaseProps) => {
 							onPress={() =>
 								fileAction.run(
 									() => Benchmarks.saveTextAsset(path().trim(), text()),
-									(data) => attach(data as Asset),
+									(data) => attach(data),
 								)
 							}
 						/>
@@ -318,16 +317,16 @@ const Editor = (
 					cases: cases(),
 				};
 				const previous = draft();
-				const saved = (await Benchmarks.saveDraft({
+				const saved = await Benchmarks.saveDraft({
 					id: previous?.id ?? null,
 					revision: previous?.revision ?? null,
 					benchmarkId: previous?.benchmarkId ?? null,
 					document,
-				})) as Draft;
+				});
 				draft.set(saved);
 				issues.set(publish ? saved.issues : []);
 				if (!publish || saved.issues.length) return null;
-				return (await Benchmarks.publish(saved.id, saved.revision)) as Detail;
+				return await Benchmarks.publish(saved.id, saved.revision);
 			},
 			(result) => {
 				if (result) {

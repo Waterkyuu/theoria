@@ -8,21 +8,9 @@ import { notify, refresh } from "~/stores/desktop";
 import { t } from "nsh/i18n";
 import { emptyCase } from "~/utils/benchmark";
 import { useTagSelection, useOperation } from "~/hooks/use-benchmark";
-import {
-	type PageProps,
-	type Detail,
-	type Document,
-	type Draft,
-	type DraftSummary,
-} from "~/types/benchmark";
+import type { PageProps, Document } from "~/types/benchmark";
 import { Labeled, Tags, CreateTag } from "./fields";
-
-type ImportPreview = Pick<Document, "name" | "description"> &
-	Pick<DraftSummary, "caseCount"> &
-	Pick<Draft, "issues"> & {
-		/** Files copied on confirmation. */
-		fileCount: number;
-	};
+import type { ImportPreview } from "theoria-native";
 
 /**
  * Fetch the selected document only when it is opened for editing.
@@ -51,8 +39,7 @@ const Drafts = (props: PageProps) => {
 							onPress={() =>
 								opening.run(
 									() => Benchmarks.draft(row.id),
-									(value) =>
-										props.navigate({ name: "editor", draft: value as Draft }),
+									(value) => props.navigate({ name: "editor", draft: value }),
 								)
 							}
 						/>
@@ -119,7 +106,7 @@ const ImportFolder = (props: PageProps) => {
 				onPress={() =>
 					action.run(
 						() => Benchmarks.previewImport(path()),
-						(value) => preview.set(value as ImportPreview),
+						(value) => preview.set(value),
 					)
 				}
 			/>
@@ -146,8 +133,7 @@ const ImportFolder = (props: PageProps) => {
 							onPress={() =>
 								action.run(
 									() => Benchmarks.importFolder(path(), tag.selected()!),
-									(value) =>
-										props.navigate({ name: "editor", draft: value as Draft }),
+									(value) => props.navigate({ name: "editor", draft: value }),
 								)
 							}
 						/>
@@ -189,9 +175,9 @@ const PublicSuite = (props: PageProps) => {
 							timeoutMinutes: 30,
 						})),
 				};
-				const draft = (await Benchmarks.saveDraft({ document })) as Draft;
+				const draft = await Benchmarks.saveDraft({ document });
 				if (draft.issues.length) return draft;
-				return (await Benchmarks.publish(draft.id, draft.revision)) as Detail;
+				return await Benchmarks.publish(draft.id, draft.revision);
 			},
 			(result) => {
 				if ("issues" in result) {

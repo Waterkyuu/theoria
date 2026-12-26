@@ -5,7 +5,7 @@ import {
 } from "@tanstack/query-core";
 import { cleanup, effect, signal, untracked } from "nsh";
 import { Benchmarks } from "theoria-native";
-import type { Detail, DraftSummary, Summary, Tag } from "~/types/benchmark";
+import type { Summary } from "~/types/benchmark";
 import { queryClient } from "./client";
 
 type CatalogFilters = {
@@ -24,7 +24,7 @@ type CatalogFilters = {
  */
 const benchmarkTags = () => ({
 	queryKey: ["benchmarks", "tags"],
-	queryFn: async () => (await Benchmarks.tags()) as Tag[],
+	queryFn: () => Benchmarks.tags(),
 });
 
 /**
@@ -35,7 +35,7 @@ const benchmarkTags = () => ({
  */
 const benchmarkDetail = (id: string, version: string | null) => ({
 	queryKey: ["benchmarks", "detail", id, version],
-	queryFn: async () => (await Benchmarks.detail(id, version)) as Detail,
+	queryFn: () => Benchmarks.detail(id, version),
 });
 
 /**
@@ -46,7 +46,7 @@ const benchmarkDetail = (id: string, version: string | null) => ({
  */
 const benchmarkDrafts = (page: number) => ({
 	queryKey: ["benchmarks", "drafts", page],
-	queryFn: async () => (await Benchmarks.drafts(page)) as DraftSummary[],
+	queryFn: () => Benchmarks.drafts(page),
 	staleTime: 0,
 });
 
@@ -62,8 +62,8 @@ const useCatalog = (filters: () => CatalogFilters) => {
 		return {
 			queryKey: ["benchmarks", "catalog", query, ids, by, sort],
 			initialPageParam: 0,
-			queryFn: async ({ pageParam }: QueryFunctionContext<QueryKey, number>) =>
-				(await Benchmarks.list(query, ids, by, sort, pageParam)) as Summary[],
+			queryFn: ({ pageParam }: QueryFunctionContext<QueryKey, number>) =>
+				Benchmarks.list(query, ids, by, sort, pageParam),
 			getNextPageParam: (last: Summary[], pages: Summary[][]) =>
 				last.length === 30 ? pages.length : undefined,
 		};
