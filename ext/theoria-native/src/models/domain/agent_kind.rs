@@ -1,9 +1,11 @@
 /// Supported local Agent product.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, nsh_core::prelude::PropEnum)]
 pub(crate) enum AgentKind {
     Codex,
     Claude,
+    #[prop(rename = "opencode")]
     OpenCode,
+    #[prop(rename = "workbuddy")]
     WorkBuddy,
 }
 

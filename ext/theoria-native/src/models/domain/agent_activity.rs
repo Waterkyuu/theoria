@@ -1,11 +1,15 @@
-use crate::domain::agent_kind::AgentKind;
+use crate::models::domain::agent_kind::AgentKind;
 
 /// User-facing lifecycle shared by every supported Agent product.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, nsh_core::prelude::PropEnum)]
 pub(crate) enum AgentActivityStatus {
+    #[prop(rename = "Running")]
     Running,
+    #[prop(rename = "Waiting")]
     Waiting,
+    #[prop(rename = "Finished")]
     Finish,
+    #[prop(rename = "Failed")]
     Error,
 }
 
