@@ -1,6 +1,8 @@
 {
 	"cssVars": {
-		"theme": { "radius": "0.5rem" },
+		"theme": {
+			"radius": "0.5rem"
+		},
 		"light": {
 			"background": "#ffffff",
 			"foreground": "#000000",
@@ -16,7 +18,12 @@
 			"sidebar-accent": "#e5e5e5",
 			"sidebar-border": "#e5e5e5",
 			"accent-foreground": "#a3a3a3",
-			"destructive": "#ff5f56"
+			"destructive": "#ff5f56",
+			"success": "#20b26b",
+			"warning": "#ffb91f",
+			"info": "#155dfc",
+			"destructive-foreground": "#ffffff",
+			"table-surface": "#eeeeef"
 		},
 		"dark": {
 			"background": "#121212",
@@ -33,7 +40,12 @@
 			"sidebar-accent": "#303030",
 			"sidebar-border": "#303030",
 			"accent-foreground": "#8f8f8f",
-			"destructive": "#ff5f56"
+			"destructive": "#ff5f56",
+			"success": "#20b26b",
+			"warning": "#ffb91f",
+			"info": "#155dfc",
+			"destructive-foreground": "#ffffff",
+			"table-surface": "#303030"
 		}
 	}
 }
