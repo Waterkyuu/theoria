@@ -5,11 +5,11 @@
 	"scripts": {
 		"dev": "nsh run",
 		"typecheck": "nsh check",
-		"check": "bun lint src && bun fmt --check src ext/theoria-native/i18n/locales && nsh check",
+		"check": "bun lint src && bun fmt --check src ext/theoria-native/src/i18n/locales && nsh check",
 		"test": "nsh test",
 		"build": "nsh build --release",
 		"package": "nsh package",
-		"format": "bun fmt src ext/theoria-native/i18n/locales"
+		"format": "bun fmt src ext/theoria-native/src/i18n/locales"
 	},
 	"dependencies": {
 		"@tanstack/query-core": "5.108.10"
