@@ -1,20 +1,16 @@
 //! Native service boundary. Only safe, localized errors cross into the desktop.
-pub(super) mod benchmark;
-mod services;
-pub(super) mod shell;
-pub(super) mod skills;
-pub(super) mod work;
-
+use super::services::Services;
 use crate::{
     error::{AppError, DisplayError},
     RUNTIME,
 };
 use nsh_core::prelude::*;
-use services::Services;
 use std::{future::Future, sync::Arc};
 
 /// Keep database and process work on Tokio, including service initialization.
-async fn run<T, F>(job: impl FnOnce(Arc<Services>) -> F + Send + 'static) -> Result<T, String>
+pub(super) async fn run<T, F>(
+    job: impl FnOnce(Arc<Services>) -> F + Send + 'static,
+) -> Result<T, String>
 where
     T: Send + 'static,
     F: Future<Output = Result<T, AppError>> + Send + 'static,

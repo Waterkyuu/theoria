@@ -65,7 +65,14 @@ mod utils {
     pub(crate) mod debounce;
 }
 
-mod bridge;
+mod bridge {
+    pub(crate) mod benchmark;
+    pub(crate) mod desktop;
+    pub(crate) mod services;
+    pub(crate) mod shell;
+    pub(crate) mod skills;
+    pub(crate) mod work;
+}
 
 use nsh_core::prelude::*;
 
@@ -73,7 +80,7 @@ use nsh_core::prelude::*;
 #[native_module("theoria-native")]
 fn native(registry: &mut Registry) {
     registry
-        .module::<bridge::Desktop>()
+        .module::<bridge::desktop::Desktop>()
         .module::<bridge::shell::Shell>()
         .module::<bridge::work::Work>()
         .module::<bridge::benchmark::Benchmarks>()
