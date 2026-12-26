@@ -56,10 +56,15 @@ pub(super) struct Services {
     pub(super) codex: CodexRuntimeDefaultsCache,
     /// Local Claude runtime configuration.
     pub(super) claude: ClaudeRuntimeSettingsCache,
+    /// A headless profile lives until its last service job completes.
+    _profile: Option<tempfile::TempDir>,
 }
 
 impl Services {
-    pub(super) async fn open(root: PathBuf) -> Result<Self, AppError> {
+    pub(super) async fn open(
+        root: PathBuf,
+        profile: Option<tempfile::TempDir>,
+    ) -> Result<Self, AppError> {
         tokio::fs::create_dir_all(&root)
             .await
             .map_err(|_| AppError::WorkspaceFilesystemFailed)?;
@@ -136,6 +141,7 @@ impl Services {
             task_cleanup,
             codex,
             claude,
+            _profile: profile,
             _codex_watcher: codex_watcher,
             _claude_watcher: claude_watcher,
         })
