@@ -5,9 +5,9 @@ import { Icon } from "nsh-icon";
 import { FolderOpen } from "nsh-icon-lucide";
 import { Shell } from "theoria-native";
 import { Action, Field } from "./ui/controls";
-import { page, refresh, workspace } from "../stores/desktop";
-import { report } from "../utils/error";
-import { tr } from "../utils/i18n";
+import { page, refresh, workspace } from "~/stores/desktop";
+import { report } from "~/utils/error";
+import { tr } from "~/utils/i18n";
 import { Modal, type ModalProps } from "./ui/modal";
 
 type Edit =

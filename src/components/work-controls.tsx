@@ -2,11 +2,11 @@ import { computed, signal, Text, View, windowSize } from "nsh";
 import { Button } from "nsh/base";
 import { Icon } from "nsh-icon";
 import { ArrowUp, CircleCheck, SlidersHorizontal } from "nsh-icon-lucide";
-import { collapsed } from "../stores/desktop";
-import { tr } from "../utils/i18n";
-import { useAgentMenu } from "../hooks/use-agent-menu";
-import { AGENTS } from "../constants/agents";
-import { type Kind } from "../types/work";
+import { collapsed } from "~/stores/desktop";
+import { tr } from "~/utils/i18n";
+import { useAgentMenu } from "~/hooks/use-agent-menu";
+import { AGENTS } from "~/constants/agents";
+import { type Kind } from "~/types/work";
 
 type Picker = ReturnType<typeof useAgentMenu>;
 

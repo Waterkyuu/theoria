@@ -3,7 +3,7 @@ import { Button, Dialog } from "nsh/base";
 import { Icon } from "nsh-icon";
 import { X } from "nsh-icon-lucide";
 import { Caption } from "./controls";
-import { tr } from "../../utils/i18n";
+import { tr } from "~/utils/i18n";
 
 type ModalProps = {
 	/** Accessible title of the form. */

@@ -1,6 +1,6 @@
 import { type JSX, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
-import { collapsed } from "../../stores/desktop";
+import { collapsed } from "~/stores/desktop";
 
 type ActionProps = {
 	/** Visible command. */

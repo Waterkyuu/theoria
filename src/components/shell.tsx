@@ -39,15 +39,15 @@ import {
 	refresh,
 	Workspaces,
 	workspace,
-} from "../stores/desktop";
+} from "~/stores/desktop";
 import {
 	type Mount,
 	type Page,
 	type Workspace,
 	type TaskSummary,
-} from "../types/navigation";
-import { report } from "../utils/error";
-import { tr } from "../utils/i18n";
+} from "~/types/navigation";
+import { report } from "~/utils/error";
+import { tr } from "~/utils/i18n";
 import { WorkspaceDialog, type Edit } from "./workspace-dialog";
 import { useQuery } from "~/hooks/use-query";
 import { taskList } from "~/queries/task";

@@ -1,5 +1,5 @@
-import { Header } from "../../components/ui/controls";
-import { tr } from "../../utils/i18n";
+import { Header } from "~/components/ui/controls";
+import { tr } from "~/utils/i18n";
 
 /**
  * Keep the reserved route separate from the floating environment inspector.
