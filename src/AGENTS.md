@@ -178,7 +178,8 @@ up subscriptions with the owner that created them.
 4. Keep examples concise and show the smallest usable invocation. Avoid lengthy business explanations.
 5. Never add emojis to comments.
 6. When modifying code, do not remove an existing comment without updating the corresponding code. If code that already has comments is modified, update or supplement those comments as needed.
-7. All JSDoc comments, including function documentation and field comments, must use multiline formatting. Put `/**` on its own line, start each content line with ` *`, and put ` */` on its own line. Leave a blank ` *` line between the description and `@example`. Put `@example` on its own line and its usage example on the following line. Do not put the description on the opening line.
+7. Write each type field comment on a single line above the field, including nested fields. Use the form `/** Stable activity identifier. */`.
+8. Use multiline JSDoc for function documentation. Leave a blank ` *` line between the description and `@example`. Put `@example` on its own line and its usage example on the following line. Do not put the description on the opening line.
 
 ```tsx
 /**
