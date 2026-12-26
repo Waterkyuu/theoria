@@ -1,23 +1,6 @@
 //! Skill documents, imports and workspace associations.
-use crate::{domain::skill::EditorSkillFiles, error::AppError};
-use nsh_core::{prelude::*, JsonValue};
-use serde_json::json;
-
-#[derive(Clone, JsObject)]
-pub struct LibrarySkill {
-    /// Stable key for edits and mount operations.
-    pub id: String,
-    /// Name from the manifest.
-    pub name: String,
-    /// Directory name used in project snapshots.
-    pub folder: String,
-    /// Searchable summary.
-    pub description: String,
-    /// Stable origin code.
-    pub source: String,
-    /// Workspace IDs where the skill is mounted.
-    pub mounts: Vec<String>,
-}
+use crate::dto::skills::{LibrarySkill, SkillDocument};
+use nsh_core::prelude::*;
 
 /// Managed skills and their editable text files.
 #[module]
@@ -26,40 +9,27 @@ pub struct Skills;
 #[module]
 impl Skills {
     /// List managed skills with the workspaces using them.
-    pub async fn list() -> Result<Vec<LibrarySkill>, String> {
+    pub async fn list() -> Result<Vec<LibrarySkill>, JsError> {
         super::desktop::run(|s| async move {
-            let mut rows = s
-                .skills
-                .list()
+            Ok(s.skills
+                .list_with_mounts()
                 .await?
                 .into_iter()
-                .map(|skill| LibrarySkill {
+                .map(|(skill, mounts)| LibrarySkill {
                     id: skill.id,
                     name: skill.display_name,
                     folder: skill.folder_name,
                     description: skill.description,
                     source: skill.source_type.as_str().to_owned(),
-                    mounts: Vec::new(),
+                    mounts,
                 })
-                .collect::<Vec<_>>();
-            let mut by_id = rows
-                .iter_mut()
-                .map(|row| (row.id.as_str(), &mut row.mounts))
-                .collect::<std::collections::HashMap<_, _>>();
-            for space in s.workspaces.list().await? {
-                for skill in s.skills.list_for_workspace(&space.id).await? {
-                    if let Some(mounts) = by_id.get_mut(skill.id.as_str()) {
-                        mounts.push(space.id.clone());
-                    }
-                }
-            }
-            Ok(rows)
+                .collect())
         })
         .await
     }
 
     /// Set the workspace association for a skill.
-    pub async fn set_mount(workspace: String, id: String, mounted: bool) -> Result<(), String> {
+    pub async fn set_mount(workspace: String, id: String, mounted: bool) -> Result<(), JsError> {
         super::desktop::run(move |s| async move {
             if mounted {
                 s.skills.mount_to_workspace(&workspace, &id).await.map(drop)
@@ -71,7 +41,7 @@ impl Skills {
     }
 
     /// Create a skill from a name, summary and Markdown instructions.
-    pub async fn create(name: String, description: String, content: String) -> Result<(), String> {
+    pub async fn create(name: String, description: String, content: String) -> Result<(), JsError> {
         super::desktop::run(move |s| async move {
             s.skills
                 .create_platform_skill(name, description, content)
@@ -82,18 +52,21 @@ impl Skills {
     }
 
     /// Load editable text and opaque file references.
-    pub async fn read(id: String) -> Result<JsonValue, String> {
-        super::desktop::run(
-            move |s| async move { Ok(json!(s.skills.read_editor_skill(&id).await?)) },
-        )
+    pub async fn read(id: String) -> Result<SkillDocument, JsError> {
+        super::desktop::run(move |s| async move {
+            let doc = s.skills.read_editor_skill(&id).await?;
+            Ok(SkillDocument {
+                files: doc.files,
+                directories: doc.directories,
+                retained_files: doc.retained_files,
+            })
+        })
         .await
     }
 
     /// Save a complete editor snapshot, preserving retained files.
-    pub async fn save(document: JsonValue, id: Option<String>) -> Result<(), String> {
+    pub async fn save(draft: SkillDocument, id: Option<String>) -> Result<(), JsError> {
         super::desktop::run(move |s| async move {
-            let draft: EditorSkillFiles =
-                serde_json::from_value(document).map_err(|_| AppError::InvalidSkill)?;
             match id {
                 Some(id) => {
                     s.skills
@@ -117,7 +90,7 @@ impl Skills {
     }
 
     /// Import the directory selected by the native picker.
-    pub async fn import_folder(path: String) -> Result<(), String> {
+    pub async fn import_folder(path: String) -> Result<(), JsError> {
         super::desktop::run(move |s| async move {
             s.skills.import_local_folder(path.into()).await.map(drop)
         })
@@ -125,21 +98,30 @@ impl Skills {
     }
 
     /// Import supported skills from a Git repository.
-    pub async fn import_git(url: String) -> Result<(), String> {
+    pub async fn import_git(url: String) -> Result<(), JsError> {
         super::desktop::run(
             move |s| async move { s.skills.import_git_repository(url).await.map(drop) },
         )
         .await
     }
 
+    /// Signal the active clone without waiting for a network timeout.
+    pub async fn cancel_git() -> Result<(), JsError> {
+        super::desktop::run(|s| async move {
+            s.skills.cancel_git();
+            Ok(())
+        })
+        .await
+    }
+
     /// Refresh a managed Git checkout.
-    pub async fn update_git(id: String) -> Result<(), String> {
+    pub async fn update_git(id: String) -> Result<(), JsError> {
         super::desktop::run(move |s| async move { s.skills.update_git_skill(&id).await.map(drop) })
             .await
     }
 
     /// Remove the selected entries and their mounts.
-    pub async fn remove(ids: Vec<String>) -> Result<(), String> {
+    pub async fn remove(ids: Vec<String>) -> Result<(), JsError> {
         super::desktop::run(move |s| async move {
             for id in ids {
                 s.skills.remove(&id).await?;
