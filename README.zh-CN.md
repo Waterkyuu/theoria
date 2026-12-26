@@ -10,8 +10,9 @@
   <p><strong>隐私至上，所有数据均保存在本地，应用记录使用 SQLite 存储。</strong></p>
 
   <p>
-    <img src="https://img.shields.io/badge/Native%20Shell-0.9-171717?style=flat-square" alt="Native Shell 0.9" />
+    <img src="https://img.shields.io/badge/Native%20Shell-0.11-171717?style=flat-square" alt="Native Shell 0.11" />
     <img src="https://img.shields.io/badge/Rust-Stable-000000?style=flat-square&logo=rust&logoColor=white" alt="Rust Stable" />
+    <img src="https://img.shields.io/badge/Bun-1.5.0-000000?style=flat-square&logo=bun&logoColor=white" alt="Bun 1.5.0" />
     <img src="https://img.shields.io/badge/Platform-Desktop-64748B?style=flat-square" alt="Desktop" />
   </p>
 

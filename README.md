@@ -10,8 +10,9 @@
   <p><strong>Privacy first. All data stays local, with application records stored in SQLite.</strong></p>
 
   <p>
-    <img src="https://img.shields.io/badge/Native%20Shell-0.9-171717?style=flat-square" alt="Native Shell 0.9" />
+    <img src="https://img.shields.io/badge/Native%20Shell-0.11-171717?style=flat-square" alt="Native Shell 0.11" />
     <img src="https://img.shields.io/badge/Rust-Stable-000000?style=flat-square&logo=rust&logoColor=white" alt="Rust Stable" />
+    <img src="https://img.shields.io/badge/Bun-1.5.0-000000?style=flat-square&logo=bun&logoColor=white" alt="Bun 1.5.0" />
     <img src="https://img.shields.io/badge/Platform-Desktop-64748B?style=flat-square" alt="Desktop" />
   </p>
 
@@ -22,26 +23,6 @@
 </div>
 
 ---
-
-## Run the native desktop
-
-Theoria uses Rust and [Native Shell](https://github.com/longbridge/nsh).
-Install Rust 1.97 or newer and the native development tools for your platform.
-Linux builds need GTK 4.14 or newer (`libgtk-4-dev` on Ubuntu 24.04).
-
-Run these commands from the repository root.
-
-```sh
-cargo run --locked
-cargo test --locked
-cargo build --release --locked
-```
-
-The release executable is `target/release/Theoria` (`Theoria.exe` on Windows).
-The application continues to use the existing Theoria SQLite database and migrations.
-
-Install [prek](https://github.com/j178/prek) and run `prek install` once per checkout.
-Run `prek run --all-files` to check formatting, Clippy and the locked Cargo dependencies.
 
 ## Product Preview
 
