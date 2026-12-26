@@ -39,29 +39,17 @@ import {
 import { tagIcon } from "./fields";
 
 type FilterProps = {
-	/**
-	 * Lucide glyph for this filter.
-	 */
+	/** Lucide glyph for this filter. */
 	icon: string;
-	/**
-	 * Current selection on the trigger.
-	 */
+	/** Current selection on the trigger. */
 	label: string;
-	/**
-	 * Accessible name of the filter.
-	 */
+	/** Accessible name of the filter. */
 	title: string;
-	/**
-	 * Choices in service sort order.
-	 */
+	/** Choices in service sort order. */
 	options: string[];
-	/**
-	 * Active choice index.
-	 */
+	/** Active choice index. */
 	active: number;
-	/**
-	 * Apply a new filter.
-	 */
+	/** Apply a new filter. */
 	choose: (index: number) => void;
 };
 

@@ -20,17 +20,13 @@ import { Labeled, Tags, CreateTag } from "./fields";
 
 type DraftSummary = Pick<Draft, "id" | "revision"> &
 	Pick<Document, "name"> & {
-		/**
-		 * Editable case count.
-		 */
+		/** Editable case count. */
 		caseCount: number;
 	};
 type ImportPreview = Pick<Document, "name" | "description"> &
 	Pick<DraftSummary, "caseCount"> &
 	Pick<Draft, "issues"> & {
-		/**
-		 * Files copied on confirmation.
-		 */
+		/** Files copied on confirmation. */
 		fileCount: number;
 	};
 

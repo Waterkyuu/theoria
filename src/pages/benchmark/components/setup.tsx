@@ -18,48 +18,30 @@ import { AGENTS } from "../../../constants/agents";
 import { type Kind } from "../../../types/work";
 
 type Setup = {
-	/**
-	 * Docker engine probe.
-	 */
+	/** Docker engine probe. */
 	docker: string;
-	/**
-	 * Pinned Harbor CLI probe.
-	 */
+	/** Pinned Harbor CLI probe. */
 	harbor: string;
-	/**
-	 * Locally cached verifier image probe.
-	 */
+	/** Locally cached verifier image probe. */
 	verifierImage: string;
-	/**
-	 * Platform-specific Docker installation page.
-	 */
+	/** Platform-specific Docker installation page. */
 	dockerInstallUrl: string;
 };
 type Problem = {
-	/**
-	 * Missing requirement.
-	 */
+	/** Missing requirement. */
 	kind: string;
-	/**
-	 * Product associated with a failed probe.
-	 */
+	/** Product associated with a failed probe. */
 	agent: Kind | null;
-	/**
-	 * Index of the case missing required files.
-	 */
+	/** Index of the case missing required files. */
 	position: number | null;
 };
 type Launch =
 	| {
-			/**
-			 * Newly created task.
-			 */
+			/** Newly created task. */
 			id: string;
 	  }
 	| {
-			/**
-			 * Failed preflight checks.
-			 */
+			/** Failed preflight checks. */
 			issues: Problem[];
 	  };
 
@@ -144,17 +126,11 @@ const Environment = () => {
  * Use the native checkbox for keyboard and assistive selection.
  */
 const Option = (props: {
-	/**
-	 * Localized visible name.
-	 */
+	/** Localized visible name. */
 	label: string;
-	/**
-	 * Current selection.
-	 */
+	/** Current selection. */
 	checked: boolean;
-	/**
-	 * Invert this selection.
-	 */
+	/** Invert this selection. */
 	toggle: () => void;
 }) => (
 	<Checkbox
@@ -179,13 +155,9 @@ const Option = (props: {
  * A mounted version fixes the case order and runner for the entire configuration.
  */
 const Configure = (props: {
-	/**
-	 * Workspace attachment selected in the shell.
-	 */
+	/** Workspace attachment selected in the shell. */
 	mount: Mount;
-	/**
-	 * Version displayed for evaluation.
-	 */
+	/** Version displayed for evaluation. */
 	detail: Detail;
 }) => {
 	const doc = props.detail.document;

@@ -20,27 +20,17 @@ import {
 import { Labeled, Tags, CreateTag, AssetPreview } from "./fields";
 
 type RowProps<T> = {
-	/**
-	 * Editable row.
-	 */
+	/** Editable row. */
 	item: T;
-	/**
-	 * Replace the row without moving focus.
-	 */
+	/** Replace the row without moving focus. */
 	change: (item: T) => void;
-	/**
-	 * Remove the current row.
-	 */
+	/** Remove the current row. */
 	remove: () => void;
 };
 type CaseProps = RowProps<Case> & {
-	/**
-	 * Current zero-based case position.
-	 */
+	/** Current zero-based case position. */
 	index: number;
-	/**
-	 * Upstream suites provide their own checks.
-	 */
+	/** Upstream suites provide their own checks. */
 	external: boolean;
 };
 
@@ -51,9 +41,7 @@ const CheckEditor = (props: RowProps<Check>) => {
 	const patch = (
 		change: Partial<
 			Pick<Asset, "path"> & {
-				/**
-				 * Replacement text or JSON.
-				 */
+				/** Replacement text or JSON. */
 				expected: string;
 			}
 		>,
@@ -305,9 +293,7 @@ const CaseEditor = (props: CaseProps) => {
  */
 const Editor = (
 	props: PageProps & {
-		/**
-		 * Saved content when resuming an edit.
-		 */
+		/** Saved content when resuming an edit. */
 		draft?: Draft;
 	},
 ) => {

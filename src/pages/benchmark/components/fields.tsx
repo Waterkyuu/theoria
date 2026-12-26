@@ -26,55 +26,33 @@ import { useOperation } from "../../../hooks/use-benchmark";
 import { type Asset, type Tag } from "../../../types/benchmark";
 
 type InputProps = {
-	/**
-	 * Visible field name.
-	 */
+	/** Visible field name. */
 	label: string;
-	/**
-	 * Text owned by this form.
-	 */
+	/** Text owned by this form. */
 	value: string;
-	/**
-	 * Store a native edit.
-	 */
+	/** Store a native edit. */
 	change: (value: string) => void;
-	/**
-	 * Stable interaction selector.
-	 */
+	/** Stable interaction selector. */
 	testID?: string;
-	/**
-	 * Input character limit.
-	 */
+	/** Input character limit. */
 	limit?: number;
-	/**
-	 * Visible rows for a multiline input.
-	 */
+	/** Visible rows for a multiline input. */
 	lines?: number;
 };
 
 type Preview = {
-	/**
-	 * Text prefix, absent for binary files.
-	 */
+	/** Text prefix, absent for binary files. */
 	text: string | null;
-	/**
-	 * Whether the text omits trailing bytes.
-	 */
+	/** Whether the text omits trailing bytes. */
 	truncated: boolean;
-	/**
-	 * Full file size before truncation.
-	 */
+	/** Full file size before truncation. */
 	sizeBytes: number;
 };
 
 type TagProps = {
-	/**
-	 * Available classifications.
-	 */
+	/** Available classifications. */
 	tags: Tag[];
-	/**
-	 * Classification selected for the current draft.
-	 */
+	/** Classification selected for the current draft. */
 	selected: Signal<string | null>;
 };
 
@@ -129,9 +107,7 @@ const Labeled = (props: InputProps) => (
  * Choose a local name and a bundled Lucide icon.
  */
 const CreateTag = (props: {
-	/**
-	 * Select the newly saved classification.
-	 */
+	/** Select the newly saved classification. */
 	created: (tag: Tag) => void;
 }) => {
 	const open = signal(false),
@@ -224,9 +200,7 @@ const Tags = (props: TagProps) => (
  * Fetch file content only on the first expansion.
  */
 const AssetPreview = (props: {
-	/**
-	 * Managed file to preview.
-	 */
+	/** Managed file to preview. */
 	file: Asset;
 }) => {
 	const open = signal(false);

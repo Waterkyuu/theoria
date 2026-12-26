@@ -30,9 +30,7 @@ import { Configure, Environment } from "./components/setup";
 import { Catalog } from "./components/catalog";
 
 type MountedProps = PageProps & {
-	/**
-	 * Pinned version selected by a workspace.
-	 */
+	/** Pinned version selected by a workspace. */
 	mount: Mount;
 };
 
@@ -41,9 +39,7 @@ type MountedProps = PageProps & {
  */
 const MountPicker = (
 	props: PageProps & {
-		/**
-		 * Published version to mount.
-		 */
+		/** Published version to mount. */
 		summary: Summary;
 	},
 ) => {
@@ -93,9 +89,7 @@ const MountPicker = (
  * Reveal expected answers and managed files only on request.
  */
 const CaseInfo = (props: {
-	/**
-	 * Published read-only case.
-	 */
+	/** Published read-only case. */
 	item: Case;
 }) => {
 	const expanded = signal(false);
@@ -150,13 +144,9 @@ const CaseInfo = (props: {
  */
 const Overview = (
 	props: PageProps & {
-		/**
-		 * Published version to inspect.
-		 */
+		/** Published version to inspect. */
 		detail: Detail;
-		/**
-		 * Present if opened in a workspace.
-		 */
+		/** Present if opened in a workspace. */
 		mount?: Mount;
 	},
 ) => {
