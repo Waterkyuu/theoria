@@ -30,15 +30,21 @@ Keep types used by only one file beside their owner.
 
 ## Commands
 
-Use Bun for package management, linting and formatting. Run `bun install` after
-dependency changes, `bun run dev` for local development and `bun run format` to format.
-Run these commands from the repository root in order before committing frontend work.
-Fix failures caused by your changes.
+Run Bun commands from the repository root. Run `bun install` after dependency changes.
 
-- `bun run typecheck`
-- `bun run check`
-- `bun run test`
-- `bun run build`
+- Start the desktop app with `bun run client-desktop:dev`.
+- Format desktop sources and native locale files with `bun run client-desktop:fmt`.
+- Run individual checks with `bun run client-desktop:lint`, `bun run client-desktop:fmt:check`
+  or `bun run client-desktop:typecheck`.
+
+Before committing frontend changes, run these commands in order and fix any regressions.
+
+1. `bun run client-desktop:check` checks formatting, lint, TypeScript and NSH bindings.
+2. `bun run client-desktop:test` runs the headless tests in `src/`.
+3. `bun run client-desktop:build` builds the release bundle.
+
+For changes spanning both layers, use `bun run check` and `bun run test` in the first
+two steps to include Rust checks and tests. Use `bun run fmt` to format both layers.
 
 ## Coding Rules
 
