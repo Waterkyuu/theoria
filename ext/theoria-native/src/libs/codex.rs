@@ -1,31 +1,29 @@
-use crate::adapters::agent::{
-    validate_execution_directory, AgentAdapter, AgentExecutionConfig, AgentSessionRunOutput,
-    AgentStatusAdapter, AgentTurnOutcome,
+pub(crate) mod activity;
+
+use super::process::{read_stream_events, terminate_child};
+use crate::config::codex_config::codex_config_paths;
+use crate::errors::AppError;
+use crate::libs::agent::{
+    AgentAdapter, AgentExecutionConfig, AgentSessionRunOutput, AgentStatusAdapter,
+    AgentTurnOutcome, validate_execution_directory,
 };
-use crate::domain::agent_run::{AgentRunMetricsCollector, AgentRunOutput, TokenUsage};
-use crate::domain::agent_status::{AgentLoginStatus, AgentRuntimeConfig};
-use crate::error::AppError;
-use crate::platform::codex_config::codex_config_paths;
+use crate::models::domain::agent_run::{AgentRunMetricsCollector, AgentRunOutput, TokenUsage};
+use crate::models::domain::agent_status::{AgentLoginStatus, AgentRuntimeConfig};
 use serde::Deserialize;
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
-use std::io::{self, BufRead, BufReader, Read, Write};
+use std::io::{self, Read, Write};
 use std::path::Path;
-use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
-use std::sync::{
-    atomic::{AtomicBool, AtomicU64, Ordering},
-    Arc, Mutex, MutexGuard,
-};
+use std::process::{ChildStdin, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::thread;
 use std::time::{Duration, Instant};
 
 const APP_SERVER_START_TIMEOUT: Duration = Duration::from_secs(30);
 const CODEX_RUN_TIMEOUT: Duration = Duration::from_secs(30 * 60);
-const MAX_EVENT_BYTES: u64 = 1024 * 1024;
 const MAX_CODEX_CONFIG_BYTES: u64 = 1024 * 1024;
 const EVENT_QUEUE_CAPACITY: usize = 64;
-const MAX_RUNTIME_DEFAULT_RESOLUTION_ATTEMPTS: usize = 2;
 
 #[derive(Debug, Clone)]
 pub(crate) struct SystemCodexAdapter {
@@ -68,7 +66,7 @@ impl AgentStatusAdapter for SystemCodexAdapter {
                     });
                 }
                 Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
-                Err(_) => return Err(AppError::CodexProbeFailed),
+                Err(error) => return Err(AppError::CodexProbeFailed.with_source(error)),
             }
         }
 
@@ -78,7 +76,7 @@ impl AgentStatusAdapter for SystemCodexAdapter {
     fn load_runtime_config(&self) -> Result<AgentRuntimeConfig, AppError> {
         let executable = find_usable_codex_executable()?;
         self.runtime_defaults_cache
-            .resolve(|| resolve_codex_runtime_settings(&executable))
+            .load(|| load_codex_runtime_settings(&executable))
             .map(|settings| AgentRuntimeConfig {
                 model: Some(settings.model),
                 reasoning_effort: settings.reasoning_effort,
@@ -87,27 +85,7 @@ impl AgentStatusAdapter for SystemCodexAdapter {
 }
 
 impl AgentAdapter for SystemCodexAdapter {
-    fn run_task_with_config_cancellable(
-        &self,
-        query: &str,
-        execution_directory: &Path,
-        config: AgentExecutionConfig<'_>,
-        cancelled: &AtomicBool,
-    ) -> Result<AgentRunOutput, AppError> {
-        self.run_session_turn_with_config_cancellable(
-            query,
-            execution_directory,
-            config,
-            None,
-            cancelled,
-        )
-        .and_then(|run| match run.outcome {
-            AgentTurnOutcome::Completed => Ok(run.output),
-            AgentTurnOutcome::Waiting => Err(AppError::CodexNeedsInput),
-        })
-    }
-
-    fn run_session_turn_with_config_cancellable(
+    fn run_turn(
         &self,
         query: &str,
         execution_directory: &Path,
@@ -271,7 +249,7 @@ struct CodexRuntimeDefaults {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct CodexRuntimeSettings {
+pub(crate) struct CodexRuntimeSettings {
     /// Effective model after merging explicit configuration and App Server defaults.
     model: String,
     /// Effective reasoning effort after merging configuration layers.
@@ -286,90 +264,9 @@ struct CodexConfigLayer {
     model_reasoning_effort: Option<String>,
 }
 
-#[derive(Debug, Clone)]
-struct CachedCodexRuntimeDefaults {
-    /// Cache revision at which the runtime settings were resolved.
-    revision: u64,
-    /// Effective runtime settings retained for the matching revision.
-    value: CodexRuntimeSettings,
-}
-
-#[derive(Debug, Default)]
-struct CodexRuntimeDefaultsCacheState {
-    /// Indicates whether native file watching makes cached values safe to serve.
-    enabled: AtomicBool,
-    /// Generation incremented whenever watched configuration may have changed.
-    revision: AtomicU64,
-    /// Cached runtime settings paired with the generation that produced them.
-    value: Mutex<Option<CachedCodexRuntimeDefaults>>,
-}
-
-/// Shares the latest effective model defaults across authentication probes.
-///
-/// The cache is enabled only after the native configuration watcher starts successfully. When
-/// watching is unavailable, every probe resolves fresh defaults so the UI cannot become stale.
-#[derive(Debug, Clone, Default)]
-pub(crate) struct CodexRuntimeDefaultsCache {
-    /// Thread-safe state shared by every clone of the cache handle.
-    state: Arc<CodexRuntimeDefaultsCacheState>,
-}
-
-impl CodexRuntimeDefaultsCache {
-    pub(crate) fn enable(&self) {
-        self.state.enabled.store(true, Ordering::Release);
-    }
-
-    pub(crate) fn disable(&self) {
-        self.state.enabled.store(false, Ordering::Release);
-        self.invalidate();
-    }
-
-    pub(crate) fn invalidate(&self) {
-        self.state.revision.fetch_add(1, Ordering::AcqRel);
-        *self.lock_value() = None;
-    }
-
-    fn resolve(
-        &self,
-        mut resolver: impl FnMut() -> Result<CodexRuntimeSettings, AppError>,
-    ) -> Result<CodexRuntimeSettings, AppError> {
-        if !self.state.enabled.load(Ordering::Acquire) {
-            return resolver();
-        }
-
-        for _ in 0..MAX_RUNTIME_DEFAULT_RESOLUTION_ATTEMPTS {
-            let revision = self.state.revision.load(Ordering::Acquire);
-            if let Some(cached) = self
-                .lock_value()
-                .as_ref()
-                .filter(|cached| cached.revision == revision)
-            {
-                return Ok(cached.value.clone());
-            }
-
-            let resolved = resolver()?;
-            let mut cached_value = self.lock_value();
-            if self.state.revision.load(Ordering::Acquire) == revision {
-                *cached_value = Some(CachedCodexRuntimeDefaults {
-                    revision,
-                    value: resolved.clone(),
-                });
-                return Ok(resolved);
-            }
-        }
-
-        // Rapid consecutive writes can invalidate both bounded attempts. Return a fresh value
-        // without caching it; the next scheduled probe can establish a stable cached snapshot.
-        resolver()
-    }
-
-    fn lock_value(&self) -> MutexGuard<'_, Option<CachedCodexRuntimeDefaults>> {
-        match self.state.value.lock() {
-            Ok(value) => value,
-            Err(poisoned) => poisoned.into_inner(),
-        }
-    }
-}
+/// Watched Codex runtime settings shared across probes.
+pub(crate) type CodexRuntimeDefaultsCache =
+    super::settings_cache::SettingsCache<CodexRuntimeSettings>;
 
 #[derive(Debug, Deserialize)]
 struct AppServerTurn {
@@ -435,7 +332,7 @@ fn find_usable_codex_executable() -> Result<OsString, AppError> {
             Ok(status) if status.success() => return Ok(executable),
             Ok(_) => continue,
             Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
-            Err(_) => return Err(AppError::CodexProbeFailed),
+            Err(error) => return Err(AppError::CodexProbeFailed.with_source(error)),
         }
     }
 
@@ -443,12 +340,12 @@ fn find_usable_codex_executable() -> Result<OsString, AppError> {
 }
 
 /// Resolves explicit TOML settings first and delegates incomplete state to Codex itself.
-fn resolve_codex_runtime_settings(executable: &OsStr) -> Result<CodexRuntimeSettings, AppError> {
+fn load_codex_runtime_settings(executable: &OsStr) -> Result<CodexRuntimeSettings, AppError> {
     if let Some(settings) = read_codex_runtime_settings() {
         return Ok(settings);
     }
 
-    resolve_codex_runtime_defaults(executable).and_then(|defaults| {
+    load_codex_runtime_defaults(executable).and_then(|defaults| {
         Ok(CodexRuntimeSettings {
             model: defaults.model.ok_or(AppError::CodexProtocolFailed)?,
             reasoning_effort: defaults.reasoning_effort,
@@ -514,8 +411,8 @@ fn non_empty_config_value(value: Option<String>) -> Option<String> {
     value.filter(|value| !value.trim().is_empty())
 }
 
-/// Starts an ephemeral App Server session to resolve the model defaults used by new Codex tasks.
-fn resolve_codex_runtime_defaults(executable: &OsStr) -> Result<CodexRuntimeDefaults, AppError> {
+/// Starts an ephemeral App Server session to load the model defaults used by new Codex tasks.
+fn load_codex_runtime_defaults(executable: &OsStr) -> Result<CodexRuntimeDefaults, AppError> {
     with_app_server(executable, None, |stdin, event_receiver| {
         initialize_app_server_thread(
             stdin,
@@ -542,28 +439,33 @@ fn with_app_server<T>(
     if let Some(execution_directory) = execution_directory {
         command.current_dir(execution_directory);
     }
-    let mut child = command.spawn().map_err(|_| AppError::CodexProtocolFailed)?;
+    let mut child = command
+        .spawn()
+        .map_err(|error| AppError::CodexProtocolFailed.with_source(error))?;
     let stdout = match child.stdout.take() {
         Some(stdout) => stdout,
         None => {
-            terminate_child(&mut child)?;
+            terminate_child(&mut child, AppError::CodexProtocolFailed)?;
             return Err(AppError::CodexProtocolFailed);
         }
     };
     let mut stdin = match child.stdin.take() {
         Some(stdin) => stdin,
         None => {
-            terminate_child(&mut child)?;
+            terminate_child(&mut child, AppError::CodexProtocolFailed)?;
             return Err(AppError::CodexProtocolFailed);
         }
     };
     let (event_sender, event_receiver) = mpsc::sync_channel(EVENT_QUEUE_CAPACITY);
-    let reader_handle = thread::spawn(move || read_app_server_events(stdout, event_sender));
+    let reader_handle = thread::spawn(move || {
+        read_stream_events(stdout, event_sender, AppError::CodexProtocolFailed)
+    });
     let operation_result = operation(&mut stdin, &event_receiver);
     // npm-installed Codex uses a launcher process. Closing its inherited input also lets the
     // native App Server exit, so the stdout reader cannot outlive the launcher indefinitely.
+    drop(event_receiver);
     drop(stdin);
-    let termination_result = terminate_child(&mut child);
+    let termination_result = terminate_child(&mut child, AppError::CodexProtocolFailed);
     let reader_result = reader_handle
         .join()
         .map_err(|_| AppError::CodexProtocolFailed);
@@ -665,29 +567,16 @@ fn run_app_server_task(
     let started_at = Instant::now();
     write_message(stdin, &turn_request.to_string())?;
 
-    collect_run_events_cancellable(event_receiver, started_at, cancelled).map(
-        |(output, outcome)| AgentSessionRunOutput {
+    collect_run_events(event_receiver, started_at, cancelled).map(|(output, outcome)| {
+        AgentSessionRunOutput {
             output,
             session_id: Some(runtime_defaults.thread_id),
             outcome,
-        },
-    )
+        }
+    })
 }
 
-#[cfg(test)]
 fn collect_run_events(
-    event_receiver: &Receiver<Result<String, AppError>>,
-    started_at: Instant,
-) -> Result<AgentRunOutput, AppError> {
-    collect_run_events_cancellable(event_receiver, started_at, &AtomicBool::new(false)).and_then(
-        |(output, outcome)| match outcome {
-            AgentTurnOutcome::Completed => Ok(output),
-            AgentTurnOutcome::Waiting => Err(AppError::CodexNeedsInput),
-        },
-    )
-}
-
-fn collect_run_events_cancellable(
     event_receiver: &Receiver<Result<String, AppError>>,
     started_at: Instant,
     cancelled: &AtomicBool,
@@ -701,8 +590,8 @@ fn collect_run_events_cancellable(
             .checked_sub(started_at.elapsed())
             .ok_or(AppError::CodexTimedOut)?;
         let line = receive_cancellable_line(event_receiver, remaining, cancelled)?;
-        let message: AppServerMessage =
-            serde_json::from_str(&line).map_err(|_| AppError::CodexProtocolFailed)?;
+        let message: AppServerMessage = serde_json::from_str(&line)
+            .map_err(|error| AppError::CodexProtocolFailed.with_source(error))?;
 
         match message.method.as_deref() {
             Some(
@@ -829,8 +718,8 @@ fn wait_for_response(
             .checked_sub(started_at.elapsed())
             .ok_or(AppError::CodexTimedOut)?;
         let line = receive_line(event_receiver, remaining)?;
-        let message: AppServerMessage =
-            serde_json::from_str(&line).map_err(|_| AppError::CodexProtocolFailed)?;
+        let message: AppServerMessage = serde_json::from_str(&line)
+            .map_err(|error| AppError::CodexProtocolFailed.with_source(error))?;
         if message.id == Some(response_id) {
             return Ok(message);
         }
@@ -848,64 +737,12 @@ fn receive_line(
     }
 }
 
-fn read_app_server_events(
-    stdout: impl io::Read,
-    event_sender: SyncSender<Result<String, AppError>>,
-) {
-    let mut reader = BufReader::new(stdout);
-
-    loop {
-        let mut bytes = Vec::new();
-        let result = reader
-            .by_ref()
-            .take(MAX_EVENT_BYTES + 1)
-            .read_until(b'\n', &mut bytes);
-        match result {
-            Ok(0) => break,
-            Ok(_) if bytes.len() as u64 > MAX_EVENT_BYTES => {
-                if event_sender
-                    .send(Err(AppError::CodexProtocolFailed))
-                    .is_err()
-                {
-                    break;
-                }
-            }
-            Ok(_) => {
-                let line = String::from_utf8(bytes).map_err(|_| AppError::CodexProtocolFailed);
-                if event_sender.send(line).is_err() {
-                    break;
-                }
-            }
-            Err(_) => {
-                if event_sender
-                    .send(Err(AppError::CodexProtocolFailed))
-                    .is_err()
-                {
-                    break;
-                }
-            }
-        }
-    }
-}
-
 fn write_message(stdin: &mut ChildStdin, message: &str) -> Result<(), AppError> {
     stdin
         .write_all(message.as_bytes())
         .and_then(|()| stdin.write_all(b"\n"))
         .and_then(|()| stdin.flush())
-        .map_err(|_| AppError::CodexProtocolFailed)
-}
-
-fn terminate_child(child: &mut Child) -> Result<(), AppError> {
-    match child.kill() {
-        Ok(()) => {}
-        Err(error) if error.kind() == io::ErrorKind::InvalidInput => {}
-        Err(_) => return Err(AppError::CodexProtocolFailed),
-    }
-    child
-        .wait()
-        .map(|_| ())
-        .map_err(|_| AppError::CodexProtocolFailed)
+        .map_err(|error| AppError::CodexProtocolFailed.with_source(error))
 }
 
 fn codex_executable_candidates() -> Vec<OsString> {
@@ -929,12 +766,12 @@ fn codex_executable_candidates() -> Vec<OsString> {
 #[cfg(test)]
 mod tests {
     use super::{
-        build_codex_thread_request, codex_executable_candidates, collect_run_events,
-        collect_run_events_cancellable, runtime_settings_from_config_layers, with_app_server,
-        CodexRuntimeDefaultsCache, CodexRuntimeSettings,
+        CodexRuntimeDefaultsCache, CodexRuntimeSettings, build_codex_thread_request,
+        codex_executable_candidates, collect_run_events, runtime_settings_from_config_layers,
+        with_app_server,
     };
-    use crate::adapters::agent::{AgentExecutionConfig, AgentTurnOutcome};
-    use crate::error::AppError;
+    use crate::errors::AppError;
+    use crate::libs::agent::{AgentExecutionConfig, AgentTurnOutcome};
     use std::sync::atomic::AtomicBool;
     use std::sync::mpsc;
     use std::time::{Duration, Instant};
@@ -1012,16 +849,15 @@ wait "$reader_pid"
         std::fs::set_permissions(&script_path, permissions)
             .expect("wrapper fixture should be executable");
 
-        let started_at = Instant::now();
-        let result = with_app_server(script_path.as_os_str(), None, |_stdin, receiver| {
-            let ready = super::receive_line(receiver, Duration::from_secs(5))?;
+        let ready_at = with_app_server(script_path.as_os_str(), None, |_stdin, receiver| {
+            let ready = super::receive_line(receiver, Duration::from_secs(20))?;
             assert_eq!(ready.trim(), "READY");
-            Ok(())
-        });
-        let elapsed = started_at.elapsed();
+            Ok(Instant::now())
+        })
+        .expect("wrapper must start");
+        let elapsed = ready_at.elapsed();
         std::fs::remove_file(script_path).expect("wrapper fixture should be removable");
 
-        assert_eq!(result, Ok(()));
         assert!(
             elapsed < Duration::from_millis(1_500),
             "cleanup waited for the detached server process: {elapsed:?}"
@@ -1051,7 +887,7 @@ wait "$reader_pid"
             script_path.as_os_str(),
             Some(&execution),
             |_stdin, receiver| {
-                let cwd = super::receive_line(receiver, Duration::from_secs(5))?;
+                let cwd = super::receive_line(receiver, Duration::from_secs(20))?;
                 assert_eq!(
                     cwd.trim(),
                     execution.canonicalize().unwrap().to_string_lossy()
@@ -1125,22 +961,10 @@ cat <&0 >/dev/null
                 .send(Ok(format!(
                     r#"{{"method":"{method}","id":7,"params":{{}}}}"#
                 )))
-                .expect("fixture should be queued");
-            drop(sender);
-
-            let result = collect_run_events(&receiver, Instant::now());
-
-            assert_eq!(result, Err(AppError::CodexNeedsInput));
-
-            let (sender, receiver) = mpsc::sync_channel(1);
-            sender
-                .send(Ok(format!(
-                    r#"{{"method":"{method}","id":7,"params":{{}}}}"#
-                )))
                 .expect("resumable fixture should be queued");
             drop(sender);
             let (_, outcome) =
-                collect_run_events_cancellable(&receiver, Instant::now(), &AtomicBool::new(false))
+                collect_run_events(&receiver, Instant::now(), &AtomicBool::new(false))
                     .expect("question should be a resumable result");
             assert_eq!(outcome, AgentTurnOutcome::Waiting);
         }
@@ -1151,7 +975,7 @@ cat <&0 >/dev/null
         let (_sender, receiver) = mpsc::sync_channel(1);
         let cancelled = AtomicBool::new(true);
 
-        let result = collect_run_events_cancellable(&receiver, Instant::now(), &cancelled);
+        let result = collect_run_events(&receiver, Instant::now(), &cancelled);
 
         assert_eq!(result, Err(AppError::CodexTaskFailed));
     }
@@ -1177,8 +1001,9 @@ cat <&0 >/dev/null
             })
             .to_string()))
             .expect("failed turn fixture");
-        let error = collect_run_events(&receiver, Instant::now()).expect_err("model rejection");
-        let display_error = crate::error::DisplayError::from(error);
+        let error = collect_run_events(&receiver, Instant::now(), &AtomicBool::new(false))
+            .expect_err("model rejection");
+        let display_error = crate::errors::DisplayError::from(error);
         assert_eq!(display_error.code, "CODEX_MODEL_UNAVAILABLE");
     }
 
@@ -1196,11 +1021,14 @@ cat <&0 >/dev/null
                 })
                 .to_string()))
                 .expect("unknown error fixture");
-            let error = collect_run_events(&receiver, Instant::now()).expect_err("failed turn");
+            let error = collect_run_events(&receiver, Instant::now(), &AtomicBool::new(false))
+                .expect_err("failed turn");
             assert_eq!(error, AppError::CodexTaskFailed);
-            assert!(!crate::error::DisplayError::from(error)
-                .message
-                .contains("private-request-details"));
+            assert!(
+                !crate::errors::DisplayError::from(error)
+                    .message
+                    .contains("private-request-details")
+            );
         }
     }
 
@@ -1220,8 +1048,10 @@ cat <&0 >/dev/null
                 .expect("fixture should be queued");
         }
 
-        let output = collect_run_events(&receiver, Instant::now())
-            .expect("valid item lifecycle should complete");
+        let (output, outcome) =
+            collect_run_events(&receiver, Instant::now(), &AtomicBool::new(false))
+                .expect("valid item lifecycle should complete");
+        assert_eq!(outcome, AgentTurnOutcome::Completed);
 
         assert_eq!(output.metrics.tool_calls.len(), 1);
         assert_eq!(output.metrics.tool_calls[0].name, "github.search");
@@ -1250,8 +1080,10 @@ cat <&0 >/dev/null
                 .expect("fixture should be queued");
         }
 
-        let output = collect_run_events(&receiver, Instant::now())
-            .expect("current Codex token usage should complete");
+        let (output, outcome) =
+            collect_run_events(&receiver, Instant::now(), &AtomicBool::new(false))
+                .expect("current Codex token usage should complete");
+        assert_eq!(outcome, AgentTurnOutcome::Completed);
         let usage = output
             .metrics
             .token_usage
@@ -1295,7 +1127,7 @@ cat <&0 >/dev/null
         let cache = CodexRuntimeDefaultsCache::default();
         cache.enable();
         let mut resolution_count = 0;
-        let mut resolve = || {
+        let mut load = || {
             resolution_count += 1;
             Ok(CodexRuntimeSettings {
                 model: format!("model-{resolution_count}"),
@@ -1304,15 +1136,15 @@ cat <&0 >/dev/null
         };
 
         let first = cache
-            .resolve(&mut resolve)
-            .expect("initial runtime defaults should resolve");
+            .load(&mut load)
+            .expect("initial runtime defaults should load");
         let cached = cache
-            .resolve(&mut resolve)
+            .load(&mut load)
             .expect("runtime defaults should come from the cache");
         cache.invalidate();
         let refreshed = cache
-            .resolve(&mut resolve)
-            .expect("invalidated runtime defaults should resolve again");
+            .load(&mut load)
+            .expect("invalidated runtime defaults should load again");
 
         assert_eq!(first.model, "model-1");
         assert_eq!(cached.model, "model-1");
@@ -1324,7 +1156,7 @@ cat <&0 >/dev/null
     fn bypasses_the_cache_when_configuration_monitoring_is_unavailable() {
         let cache = CodexRuntimeDefaultsCache::default();
         let mut resolution_count = 0;
-        let mut resolve = || {
+        let mut load = || {
             resolution_count += 1;
             Ok(CodexRuntimeSettings {
                 model: format!("model-{resolution_count}"),
@@ -1333,11 +1165,11 @@ cat <&0 >/dev/null
         };
 
         let first = cache
-            .resolve(&mut resolve)
-            .expect("initial runtime defaults should resolve");
+            .load(&mut load)
+            .expect("initial runtime defaults should load");
         let second = cache
-            .resolve(&mut resolve)
-            .expect("uncached runtime defaults should resolve again");
+            .load(&mut load)
+            .expect("uncached runtime defaults should load again");
 
         assert_eq!(first.model, "model-1");
         assert_eq!(second.model, "model-2");

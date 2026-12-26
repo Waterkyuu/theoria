@@ -1,30 +1,28 @@
-use crate::adapters::agent::{
-    validate_execution_directory, AgentAdapter, AgentExecutionConfig, AgentSessionRunOutput,
-    AgentStatusAdapter, AgentTurnOutcome,
+pub(crate) mod activity;
+
+use super::process::{read_stream_events, terminate_child};
+use crate::config::claude_config::claude_settings_path;
+use crate::errors::AppError;
+use crate::libs::agent::{
+    AgentAdapter, AgentExecutionConfig, AgentSessionRunOutput, AgentStatusAdapter,
+    AgentTurnOutcome, validate_execution_directory,
 };
-use crate::domain::agent_run::{AgentRunMetricsCollector, AgentRunOutput, TokenUsage};
-use crate::domain::agent_status::{AgentLoginStatus, AgentRuntimeConfig};
-use crate::error::AppError;
-use crate::platform::claude_config::claude_settings_path;
+use crate::models::domain::agent_run::{AgentRunMetricsCollector, AgentRunOutput, TokenUsage};
+use crate::models::domain::agent_status::{AgentLoginStatus, AgentRuntimeConfig};
 use serde::Deserialize;
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
-use std::io::{self, BufRead, BufReader, Read};
+use std::io::{self, Read};
 use std::path::Path;
-use std::process::{Child, Command, Stdio};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
-use std::sync::{
-    atomic::{AtomicBool, AtomicU64, Ordering},
-    Arc, Mutex, MutexGuard,
-};
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::thread;
 use std::time::{Duration, Instant};
 
 const CLAUDE_RUN_TIMEOUT: Duration = Duration::from_secs(30 * 60);
-const MAX_EVENT_BYTES: u64 = 1024 * 1024;
 const MAX_CLAUDE_SETTINGS_BYTES: u64 = 1024 * 1024;
 const EVENT_QUEUE_CAPACITY: usize = 64;
-const MAX_RUNTIME_SETTINGS_RESOLUTION_ATTEMPTS: usize = 2;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct ClaudeAuthentication {
@@ -52,7 +50,7 @@ impl SystemClaudeAdapter {
 
 impl AgentStatusAdapter for SystemClaudeAdapter {
     fn check_login(&self) -> Result<AgentLoginStatus, AppError> {
-        let executable = match resolve_claude_executable() {
+        let executable = match find_claude_executable() {
             Ok(executable) => executable,
             Err(AppError::ClaudeNotInstalled) => return Ok(AgentLoginStatus::default()),
             Err(error) => return Err(error),
@@ -63,8 +61,9 @@ impl AgentStatusAdapter for SystemClaudeAdapter {
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .output()
-            .map_err(|_| AppError::ClaudeProbeFailed)?;
-        let stdout = String::from_utf8(output.stdout).map_err(|_| AppError::ClaudeProbeFailed)?;
+            .map_err(|error| AppError::ClaudeProbeFailed.with_source(error))?;
+        let stdout = String::from_utf8(output.stdout)
+            .map_err(|error| AppError::ClaudeProbeFailed.with_source(error))?;
         let authentication = if output.status.success() {
             authentication_from_status(&stdout)?
         } else {
@@ -80,7 +79,7 @@ impl AgentStatusAdapter for SystemClaudeAdapter {
 
     fn load_runtime_config(&self) -> Result<AgentRuntimeConfig, AppError> {
         self.runtime_settings_cache
-            .resolve(|| Ok(read_claude_runtime_settings()))
+            .load(|| Ok(read_claude_runtime_settings()))
             .map(|settings| AgentRuntimeConfig {
                 model: settings.model,
                 reasoning_effort: settings.reasoning_effort,
@@ -89,27 +88,7 @@ impl AgentStatusAdapter for SystemClaudeAdapter {
 }
 
 impl AgentAdapter for SystemClaudeAdapter {
-    fn run_task_with_config_cancellable(
-        &self,
-        query: &str,
-        execution_directory: &Path,
-        config: AgentExecutionConfig<'_>,
-        cancelled: &AtomicBool,
-    ) -> Result<AgentRunOutput, AppError> {
-        self.run_session_turn_with_config_cancellable(
-            query,
-            execution_directory,
-            config,
-            None,
-            cancelled,
-        )
-        .and_then(|run| match run.outcome {
-            AgentTurnOutcome::Completed => Ok(run.output),
-            AgentTurnOutcome::Waiting => Err(AppError::ClaudeNeedsInput),
-        })
-    }
-
-    fn run_session_turn_with_config_cancellable(
+    fn run_turn(
         &self,
         query: &str,
         execution_directory: &Path,
@@ -118,7 +97,7 @@ impl AgentAdapter for SystemClaudeAdapter {
         cancelled: &AtomicBool,
     ) -> Result<AgentSessionRunOutput, AppError> {
         validate_execution_directory(execution_directory)?;
-        let executable = resolve_claude_executable()?;
+        let executable = find_claude_executable()?;
         run_claude_task(
             &executable,
             query,
@@ -149,92 +128,16 @@ struct ClaudeSettings {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-struct ClaudeRuntimeSettings {
+pub(crate) struct ClaudeRuntimeSettings {
     /// Effective model parsed from the local settings file.
     model: Option<String>,
     /// Effective reasoning effort parsed from the local settings file.
     reasoning_effort: Option<String>,
 }
 
-#[derive(Debug, Clone)]
-struct CachedClaudeRuntimeSettings {
-    /// Cache revision at which the runtime settings were resolved.
-    revision: u64,
-    /// Runtime settings retained for the matching revision.
-    value: ClaudeRuntimeSettings,
-}
-
-#[derive(Debug, Default)]
-struct ClaudeRuntimeSettingsCacheState {
-    /// Indicates whether native file watching makes cached values safe to serve.
-    enabled: AtomicBool,
-    /// Generation incremented whenever the watched settings may have changed.
-    revision: AtomicU64,
-    /// Cached settings paired with the generation that produced them.
-    value: Mutex<Option<CachedClaudeRuntimeSettings>>,
-}
-
-/// Shares parsed Claude model and effort settings across authentication probes.
-#[derive(Debug, Clone, Default)]
-pub(crate) struct ClaudeRuntimeSettingsCache {
-    /// Thread-safe state shared by every clone of the cache handle.
-    state: Arc<ClaudeRuntimeSettingsCacheState>,
-}
-
-impl ClaudeRuntimeSettingsCache {
-    pub(crate) fn enable(&self) {
-        self.state.enabled.store(true, Ordering::Release);
-    }
-
-    pub(crate) fn disable(&self) {
-        self.state.enabled.store(false, Ordering::Release);
-        self.invalidate();
-    }
-
-    pub(crate) fn invalidate(&self) {
-        self.state.revision.fetch_add(1, Ordering::AcqRel);
-        *self.lock_value() = None;
-    }
-
-    fn resolve(
-        &self,
-        mut resolver: impl FnMut() -> Result<ClaudeRuntimeSettings, AppError>,
-    ) -> Result<ClaudeRuntimeSettings, AppError> {
-        if !self.state.enabled.load(Ordering::Acquire) {
-            return resolver();
-        }
-
-        for _ in 0..MAX_RUNTIME_SETTINGS_RESOLUTION_ATTEMPTS {
-            let revision = self.state.revision.load(Ordering::Acquire);
-            if let Some(cached) = self
-                .lock_value()
-                .as_ref()
-                .filter(|cached| cached.revision == revision)
-            {
-                return Ok(cached.value.clone());
-            }
-
-            let resolved = resolver()?;
-            let mut cached_value = self.lock_value();
-            if self.state.revision.load(Ordering::Acquire) == revision {
-                *cached_value = Some(CachedClaudeRuntimeSettings {
-                    revision,
-                    value: resolved.clone(),
-                });
-                return Ok(resolved);
-            }
-        }
-
-        resolver()
-    }
-
-    fn lock_value(&self) -> MutexGuard<'_, Option<CachedClaudeRuntimeSettings>> {
-        match self.state.value.lock() {
-            Ok(value) => value,
-            Err(poisoned) => poisoned.into_inner(),
-        }
-    }
-}
+/// Watched Claude runtime settings shared across probes.
+pub(crate) type ClaudeRuntimeSettingsCache =
+    super::settings_cache::SettingsCache<ClaudeRuntimeSettings>;
 
 #[derive(Debug, Deserialize)]
 struct StreamMessage {
@@ -355,8 +258,8 @@ fn logged_out_authentication() -> ClaudeAuthentication {
 }
 
 fn authentication_from_status(status: &str) -> Result<ClaudeAuthentication, AppError> {
-    let status: AuthStatus =
-        serde_json::from_str(status).map_err(|_| AppError::ClaudeProbeFailed)?;
+    let status: AuthStatus = serde_json::from_str(status)
+        .map_err(|error| AppError::ClaudeProbeFailed.with_source(error))?;
     let authentication_method = status.logged_in.then(|| {
         status
             .auth_method
@@ -421,7 +324,7 @@ fn non_empty_setting(value: Option<String>) -> Option<String> {
 }
 
 /// Resolves the first Claude executable candidate whose version command succeeds.
-fn resolve_claude_executable() -> Result<OsString, AppError> {
+fn find_claude_executable() -> Result<OsString, AppError> {
     for executable in claude_executable_candidates() {
         match Command::new(&executable)
             .arg("--version")
@@ -433,7 +336,7 @@ fn resolve_claude_executable() -> Result<OsString, AppError> {
             Ok(status) if status.success() => return Ok(executable),
             Ok(_) => continue,
             Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
-            Err(_) => return Err(AppError::ClaudeProbeFailed),
+            Err(error) => return Err(AppError::ClaudeProbeFailed.with_source(error)),
         }
     }
 
@@ -453,26 +356,31 @@ fn run_claude_task(
     command.current_dir(execution_directory);
     let mut child = command
         .spawn()
-        .map_err(|_| AppError::ClaudeProtocolFailed)?;
+        .map_err(|error| AppError::ClaudeProtocolFailed.with_source(error))?;
     let stdout = match child.stdout.take() {
         Some(stdout) => stdout,
         None => {
-            terminate_child(&mut child)?;
+            terminate_child(&mut child, AppError::ClaudeProtocolFailed)?;
             return Err(AppError::ClaudeProtocolFailed);
         }
     };
     let (event_sender, event_receiver) = mpsc::sync_channel(EVENT_QUEUE_CAPACITY);
-    let reader_handle = thread::spawn(move || read_stream_events(stdout, event_sender));
-    let result = collect_claude_events_cancellable(&event_receiver, started_at, cancelled);
+    let reader_handle = thread::spawn(move || {
+        read_stream_events(stdout, event_sender, AppError::ClaudeProtocolFailed)
+    });
+    let result = collect_claude_events(&event_receiver, started_at, cancelled);
 
+    drop(event_receiver);
     let should_terminate = match &result {
         Ok(run) => run.outcome == AgentTurnOutcome::Waiting,
         Err(_) => true,
     };
     if should_terminate {
-        terminate_child(&mut child)?;
+        terminate_child(&mut child, AppError::ClaudeProtocolFailed)?;
     } else {
-        let status = child.wait().map_err(|_| AppError::ClaudeProtocolFailed)?;
+        let status = child
+            .wait()
+            .map_err(|error| AppError::ClaudeProtocolFailed.with_source(error))?;
         if !status.success() {
             return Err(AppError::ClaudeTaskFailed);
         }
@@ -527,20 +435,7 @@ fn build_claude_task_command(
     command
 }
 
-#[cfg(test)]
 fn collect_claude_events(
-    event_receiver: &Receiver<Result<String, AppError>>,
-    started_at: Instant,
-) -> Result<AgentRunOutput, AppError> {
-    collect_claude_events_cancellable(event_receiver, started_at, &AtomicBool::new(false)).and_then(
-        |run| match run.outcome {
-            AgentTurnOutcome::Completed => Ok(run.output),
-            AgentTurnOutcome::Waiting => Err(AppError::ClaudeNeedsInput),
-        },
-    )
-}
-
-fn collect_claude_events_cancellable(
     event_receiver: &Receiver<Result<String, AppError>>,
     started_at: Instant,
     cancelled: &AtomicBool,
@@ -555,8 +450,8 @@ fn collect_claude_events_cancellable(
             .checked_sub(started_at.elapsed())
             .ok_or(AppError::ClaudeTimedOut)?;
         let line = receive_cancellable_line(event_receiver, remaining, cancelled)?;
-        let message: StreamMessage =
-            serde_json::from_str(&line).map_err(|_| AppError::ClaudeProtocolFailed)?;
+        let message: StreamMessage = serde_json::from_str(&line)
+            .map_err(|error| AppError::ClaudeProtocolFailed.with_source(error))?;
         if message.session_id.is_some() {
             session_id = message.session_id.clone();
         }
@@ -717,55 +612,6 @@ fn receive_cancellable_line(
     }
 }
 
-fn read_stream_events(stdout: impl io::Read, event_sender: SyncSender<Result<String, AppError>>) {
-    let mut reader = BufReader::new(stdout);
-
-    loop {
-        let mut bytes = Vec::new();
-        let result = reader
-            .by_ref()
-            .take(MAX_EVENT_BYTES + 1)
-            .read_until(b'\n', &mut bytes);
-        match result {
-            Ok(0) => break,
-            Ok(_) if bytes.len() as u64 > MAX_EVENT_BYTES => {
-                if event_sender
-                    .send(Err(AppError::ClaudeProtocolFailed))
-                    .is_err()
-                {
-                    break;
-                }
-            }
-            Ok(_) => {
-                let line = String::from_utf8(bytes).map_err(|_| AppError::ClaudeProtocolFailed);
-                if event_sender.send(line).is_err() {
-                    break;
-                }
-            }
-            Err(_) => {
-                if event_sender
-                    .send(Err(AppError::ClaudeProtocolFailed))
-                    .is_err()
-                {
-                    break;
-                }
-            }
-        }
-    }
-}
-
-fn terminate_child(child: &mut Child) -> Result<(), AppError> {
-    match child.kill() {
-        Ok(()) => {}
-        Err(error) if error.kind() == io::ErrorKind::InvalidInput => {}
-        Err(_) => return Err(AppError::ClaudeProtocolFailed),
-    }
-    child
-        .wait()
-        .map(|_| ())
-        .map_err(|_| AppError::ClaudeProtocolFailed)
-}
-
 fn claude_executable_candidates() -> Vec<OsString> {
     // Desktop processes may inherit a smaller PATH than an interactive macOS shell.
     let mut candidates = vec![OsString::from("claude")];
@@ -782,12 +628,11 @@ fn claude_executable_candidates() -> Vec<OsString> {
 #[cfg(test)]
 mod tests {
     use super::{
-        authentication_from_status, build_claude_task_command, collect_claude_events,
-        collect_claude_events_cancellable, runtime_settings_from_json, ClaudeRuntimeSettingsCache,
-        StreamUsage,
+        ClaudeRuntimeSettingsCache, StreamUsage, authentication_from_status,
+        build_claude_task_command, collect_claude_events, runtime_settings_from_json,
     };
-    use crate::adapters::agent::{AgentExecutionConfig, AgentTurnOutcome};
-    use crate::domain::agent_run::TokenUsage;
+    use crate::libs::agent::{AgentExecutionConfig, AgentTurnOutcome};
+    use crate::models::domain::agent_run::TokenUsage;
     use std::sync::atomic::AtomicBool;
     use std::sync::mpsc;
     use std::time::Instant;
@@ -808,9 +653,10 @@ mod tests {
                 "unexpected override: {option}"
             );
         }
-        assert!(args
-            .windows(2)
-            .any(|args| args == ["--output-format", "stream-json"]));
+        assert!(
+            args.windows(2)
+                .any(|args| args == ["--output-format", "stream-json"])
+        );
         assert_eq!(command.get_envs().count(), 0);
     }
 
@@ -832,13 +678,15 @@ mod tests {
             .map(|arg| arg.to_string_lossy().into_owned())
             .collect::<Vec<_>>();
 
-        assert!(args
-            .windows(2)
-            .any(|args| args == ["--model", "claude-opus-4-1"]));
+        assert!(
+            args.windows(2)
+                .any(|args| args == ["--model", "claude-opus-4-1"])
+        );
         assert!(args.windows(2).any(|args| args == ["--effort", "high"]));
-        assert!(args
-            .windows(2)
-            .any(|args| args == ["--permission-mode", "bypassPermissions"]));
+        assert!(
+            args.windows(2)
+                .any(|args| args == ["--permission-mode", "bypassPermissions"])
+        );
         assert!(!args.iter().any(|arg| arg == "--no-session-persistence"));
     }
 
@@ -855,9 +703,17 @@ mod tests {
             .map(|arg| arg.to_string_lossy().into_owned())
             .collect::<Vec<_>>();
 
-        assert!(args
-            .windows(2)
-            .any(|args| args == ["--resume", "session-42"]));
+        assert!(
+            args.windows(2)
+                .any(|args| args == ["--resume", "session-42"])
+        );
+    }
+
+    #[test]
+    fn authentication_parse_error_retains_its_local_cause() {
+        let error = super::authentication_from_status("{malformed").unwrap_err();
+        assert_eq!(error, crate::errors::AppError::ClaudeProbeFailed);
+        assert!(std::error::Error::source(&error).is_some());
     }
 
     #[test]
@@ -896,11 +752,37 @@ mod tests {
     }
 
     #[test]
+    fn disabled_cache_does_not_publish_in_flight_settings_after_restart() {
+        let cache = ClaudeRuntimeSettingsCache::default();
+        cache.enable();
+        let mut first = true;
+        cache
+            .load(|| {
+                if first {
+                    cache.disable();
+                    first = false;
+                }
+                Ok(super::ClaudeRuntimeSettings::default())
+            })
+            .unwrap();
+        cache.enable();
+        let settings = cache
+            .load(|| {
+                Ok(super::ClaudeRuntimeSettings {
+                    model: Some("fresh".into()),
+                    reasoning_effort: None,
+                })
+            })
+            .unwrap();
+        assert_eq!(settings.model.as_deref(), Some("fresh"));
+    }
+
+    #[test]
     fn caches_claude_runtime_settings_until_configuration_is_invalidated() {
         let cache = ClaudeRuntimeSettingsCache::default();
         cache.enable();
         let mut resolution_count = 0;
-        let mut resolve = || {
+        let mut load = || {
             resolution_count += 1;
             Ok(super::ClaudeRuntimeSettings {
                 model: Some(format!("model-{resolution_count}")),
@@ -909,15 +791,15 @@ mod tests {
         };
 
         let first = cache
-            .resolve(&mut resolve)
-            .expect("initial Claude settings should resolve");
+            .load(&mut load)
+            .expect("initial Claude settings should load");
         let cached = cache
-            .resolve(&mut resolve)
+            .load(&mut load)
             .expect("Claude settings should come from the cache");
         cache.invalidate();
         let refreshed = cache
-            .resolve(&mut resolve)
-            .expect("invalidated Claude settings should resolve again");
+            .load(&mut load)
+            .expect("invalidated Claude settings should load again");
 
         assert_eq!(first.model.as_deref(), Some("model-1"));
         assert_eq!(cached.model.as_deref(), Some("model-1"));
@@ -966,8 +848,10 @@ mod tests {
             .send(Ok(r#"{"type":"result","subtype":"success","is_error":false,"result":"OK","usage":{"input_tokens":10,"output_tokens":2,"cache_creation_input_tokens":7,"cache_read_input_tokens":3}}"#.to_string()))
             .expect("fixture should be queued");
 
-        let output =
-            collect_claude_events(&receiver, Instant::now()).expect("valid stream should complete");
+        let run = collect_claude_events(&receiver, Instant::now(), &AtomicBool::new(false))
+            .expect("valid stream should complete");
+        assert_eq!(run.outcome, AgentTurnOutcome::Completed);
+        let output = run.output;
 
         assert_eq!(output.response, "OK");
         assert!(output.metrics.time_to_first_token.is_some());
@@ -994,8 +878,10 @@ mod tests {
                 .expect("fixture should be queued");
         }
 
-        let output = collect_claude_events(&receiver, Instant::now())
+        let run = collect_claude_events(&receiver, Instant::now(), &AtomicBool::new(false))
             .expect("valid tool lifecycle should complete");
+        assert_eq!(run.outcome, AgentTurnOutcome::Completed);
+        let output = run.output;
 
         assert_eq!(output.metrics.tool_calls.len(), 1);
         assert_eq!(output.metrics.tool_calls[0].name, "Read");
@@ -1011,6 +897,20 @@ mod tests {
     }
 
     #[test]
+    fn oversized_events_stop_the_reader_without_forwarding_fragments() {
+        let (tx, rx) = std::sync::mpsc::sync_channel(4);
+        super::read_stream_events(
+            vec![b'x'; 1024 * 1024 + 4].as_slice(),
+            tx,
+            crate::errors::AppError::ClaudeProtocolFailed,
+        );
+        assert_eq!(
+            rx.into_iter().collect::<Vec<_>>(),
+            vec![Err(crate::errors::AppError::ClaudeProtocolFailed)]
+        );
+    }
+
+    #[test]
     fn preserves_the_claude_session_when_user_input_is_required() {
         let (sender, receiver) = mpsc::sync_channel(2);
         for fixture in [
@@ -1023,9 +923,8 @@ mod tests {
         }
         drop(sender);
 
-        let result =
-            collect_claude_events_cancellable(&receiver, Instant::now(), &AtomicBool::new(false))
-                .expect("question should be a resumable result");
+        let result = collect_claude_events(&receiver, Instant::now(), &AtomicBool::new(false))
+            .expect("question should be a resumable result");
 
         assert_eq!(result.outcome, AgentTurnOutcome::Waiting);
         assert_eq!(result.session_id.as_deref(), Some("session-42"));
