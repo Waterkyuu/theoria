@@ -1,7 +1,7 @@
-use crate::adapters::process::run_owned_command;
-use crate::domain::benchmark::safe_relative_path;
-use crate::domain::benchmark_task::{BenchmarkEvaluationCheck, BenchmarkEvaluationReport};
-use crate::error::AppError;
+use crate::errors::AppError;
+use crate::libs::process::run_owned_command;
+use crate::models::domain::benchmark::safe_relative_path;
+use crate::models::domain::benchmark_task::{BenchmarkEvaluationCheck, BenchmarkEvaluationReport};
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -71,8 +71,8 @@ impl BenchmarkVerifier for SystemBenchmarkVerifier {
         workspace: &Path,
     ) -> Result<BenchmarkEvaluationReport, AppError> {
         let script = checked_script(script)?;
-        let workspace =
-            std::fs::canonicalize(workspace).map_err(|_| AppError::BenchmarkAssetUnavailable)?;
+        let workspace = std::fs::canonicalize(workspace)
+            .map_err(|error| AppError::BenchmarkAssetUnavailable.with_source(error))?;
         parse_report(&self.run_python(Some(&script), Some(&workspace), PYTHON_RUNNER)?)
     }
 }
@@ -160,13 +160,14 @@ fn bind_mount(source: &Path, target: &str) -> String {
 
 /// Only an immutable regular file may cross the container's private verifier boundary.
 fn checked_script(script: &Path) -> Result<PathBuf, AppError> {
-    let metadata =
-        std::fs::symlink_metadata(script).map_err(|_| AppError::BenchmarkAssetUnavailable)?;
+    let metadata = std::fs::symlink_metadata(script)
+        .map_err(|error| AppError::BenchmarkAssetUnavailable.with_source(error))?;
     if !metadata.is_file() || metadata.file_type().is_symlink() || metadata.len() > 5 * 1024 * 1024
     {
         return Err(AppError::BenchmarkAssetUnavailable);
     }
-    std::fs::canonicalize(script).map_err(|_| AppError::BenchmarkAssetUnavailable)
+    std::fs::canonicalize(script)
+        .map_err(|error| AppError::BenchmarkAssetUnavailable.with_source(error))
 }
 
 #[derive(Debug, Deserialize)]
@@ -190,8 +191,8 @@ struct PythonCheck {
 }
 
 fn parse_report(bytes: &[u8]) -> Result<BenchmarkEvaluationReport, AppError> {
-    let report: PythonReport =
-        serde_json::from_slice(bytes).map_err(|_| AppError::InvalidBenchmark)?;
+    let report: PythonReport = serde_json::from_slice(bytes)
+        .map_err(|error| AppError::InvalidBenchmark.with_source(error))?;
     if report.checks.is_empty()
         || report.checks.len() > 64
         || report.passed != report.checks.iter().all(|check| check.passed)
@@ -262,7 +263,7 @@ mod tests {
         std::fs::write(&invalid, "def other(workspace): pass").expect("invalid entrypoint");
         assert_eq!(
             verifier.validate(&invalid),
-            Err(crate::error::AppError::InvalidBenchmark)
+            Err(crate::errors::AppError::InvalidBenchmark)
         );
         let report = verifier
             .evaluate(&script, &workspace)
@@ -361,7 +362,7 @@ def validate(workspace):
         );
         assert_eq!(
             verifier.validate(&invalid),
-            Err(crate::error::AppError::InvalidBenchmark)
+            Err(crate::errors::AppError::InvalidBenchmark)
         );
 
         std::fs::remove_dir_all(root).expect("fixture cleanup");

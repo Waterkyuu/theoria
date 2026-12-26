@@ -3,6 +3,7 @@ use std::path::Path;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[derive(nsh_core::prelude::PropEnum)]
 pub(crate) enum DependencyState {
     Missing,
     Unavailable,
@@ -26,6 +27,7 @@ pub(crate) struct BenchmarkEnvironment {
 
 #[derive(Debug, Clone, Copy, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[derive(nsh_core::prelude::PropEnum)]
 pub(crate) enum EnvironmentAction {
     InstallHarbor,
     StartDocker,
@@ -90,13 +92,21 @@ fn inspect_paths(harbor: &Path, docker: &Path) -> BenchmarkEnvironment {
             DependencyState::Ready
         }
         Ok(_) => DependencyState::VersionMismatch,
-        Err(crate::error::AppError::BenchmarkVerifierUnavailable) => DependencyState::Missing,
+        Err(super::process::CommandFailure::Io(error))
+            if error.kind() == std::io::ErrorKind::NotFound =>
+        {
+            DependencyState::Missing
+        }
         Err(_) => DependencyState::Unavailable,
     };
     let docker_state = match probe(docker, &["info", "--format", "{{.OSType}}"]) {
         Ok(bytes) if bytes.trim_ascii() == b"linux" => DependencyState::Ready,
         Ok(_) => DependencyState::WrongEngine,
-        Err(crate::error::AppError::BenchmarkVerifierUnavailable) => DependencyState::Missing,
+        Err(super::process::CommandFailure::Io(error))
+            if error.kind() == std::io::ErrorKind::NotFound =>
+        {
+            DependencyState::Missing
+        }
         Err(_) => DependencyState::Unavailable,
     };
     let verifier_image = if docker_state == DependencyState::Ready {
@@ -133,8 +143,8 @@ fn inspect_paths(harbor: &Path, docker: &Path) -> BenchmarkEnvironment {
 pub(crate) fn repair(
     app_data: &Path,
     action: EnvironmentAction,
-) -> Result<BenchmarkEnvironment, crate::error::AppError> {
-    use crate::error::AppError;
+) -> Result<BenchmarkEnvironment, crate::errors::AppError> {
+    use crate::errors::AppError;
     use std::process::{Command, Stdio};
     use std::time::Duration;
     let cancellation = std::sync::atomic::AtomicBool::new(false);
@@ -184,8 +194,8 @@ pub(crate) fn repair(
 }
 
 /// Bootstraps a fixed, checksum-verified package manager without shell profiles or global installs.
-fn bootstrap_uv(root: &Path) -> Result<std::path::PathBuf, crate::error::AppError> {
-    use crate::error::AppError;
+fn bootstrap_uv(root: &Path) -> Result<std::path::PathBuf, crate::errors::AppError> {
+    use crate::errors::AppError;
     use sha2::{Digest, Sha256};
     use std::io::Read;
     use std::process::{Command, Stdio};
@@ -226,30 +236,32 @@ fn bootstrap_uv(root: &Path) -> Result<std::path::PathBuf, crate::error::AppErro
     let client = reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(180))
         .build()
-        .map_err(|_| AppError::BenchmarkVerifierUnavailable)?;
+        .map_err(|error| AppError::BenchmarkVerifierUnavailable.with_source(error))?;
     let response = client
         .get(format!(
             "https://github.com/astral-sh/uv/releases/download/0.9.26/uv-{target}"
         ))
         .send()
         .and_then(reqwest::blocking::Response::error_for_status)
-        .map_err(|_| AppError::BenchmarkVerifierUnavailable)?;
+        .map_err(|error| AppError::BenchmarkVerifierUnavailable.with_source(error))?;
     let mut bytes = Vec::new();
     response
         .take(32 * 1024 * 1024 + 1)
         .read_to_end(&mut bytes)
-        .map_err(|_| AppError::BenchmarkVerifierUnavailable)?;
+        .map_err(|error| AppError::BenchmarkVerifierUnavailable.with_source(error))?;
     if bytes.len() > 32 * 1024 * 1024 || format!("{:x}", Sha256::digest(&bytes)) != checksum {
         return Err(AppError::BenchmarkVerifierUnavailable);
     }
     let extraction = root.join("uv-download");
-    std::fs::create_dir_all(&extraction).map_err(|_| AppError::BenchmarkAssetUnavailable)?;
+    std::fs::create_dir_all(&extraction)
+        .map_err(|error| AppError::BenchmarkAssetUnavailable.with_source(error))?;
     let archive = root.join(if target.ends_with(".zip") {
         "uv.zip"
     } else {
         "uv.tar.gz"
     });
-    std::fs::write(&archive, bytes).map_err(|_| AppError::BenchmarkAssetUnavailable)?;
+    std::fs::write(&archive, bytes)
+        .map_err(|error| AppError::BenchmarkAssetUnavailable.with_source(error))?;
     let mut extract = Command::new("tar");
     extract.arg("-xf").arg(&archive).arg("-C").arg(&extraction);
     super::process::run_owned_command(
@@ -265,16 +277,19 @@ fn bootstrap_uv(root: &Path) -> Result<std::path::PathBuf, crate::error::AppErro
             .join("uv")
     };
     std::fs::create_dir_all(root.join("bootstrap"))
-        .map_err(|_| AppError::BenchmarkAssetUnavailable)?;
-    std::fs::rename(source, &binary).map_err(|_| AppError::BenchmarkAssetUnavailable)?;
-    std::fs::remove_dir_all(extraction).map_err(|_| AppError::BenchmarkAssetUnavailable)?;
-    std::fs::remove_file(archive).map_err(|_| AppError::BenchmarkAssetUnavailable)?;
+        .map_err(|error| AppError::BenchmarkAssetUnavailable.with_source(error))?;
+    std::fs::rename(source, &binary)
+        .map_err(|error| AppError::BenchmarkAssetUnavailable.with_source(error))?;
+    std::fs::remove_dir_all(extraction)
+        .map_err(|error| AppError::BenchmarkAssetUnavailable.with_source(error))?;
+    std::fs::remove_file(archive)
+        .map_err(|error| AppError::BenchmarkAssetUnavailable.with_source(error))?;
     Ok(binary)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{inspect_paths, DependencyState};
+    use super::{DependencyState, inspect_paths};
     use std::path::PathBuf;
 
     static SEQUENCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
@@ -290,16 +305,18 @@ mod tests {
             "environment-docker{}",
             std::env::consts::EXE_SUFFIX
         ));
-        assert!(std::process::Command::new("rustc")
-            .arg(
-                std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                    .join("tests/fixtures/benchmark-docker.rs")
-            )
-            .arg("-o")
-            .arg(&docker)
-            .status()
-            .expect("compile portable engine")
-            .success());
+        assert!(
+            std::process::Command::new("rustc")
+                .arg(
+                    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                        .join("tests/fixtures/benchmark-docker.rs")
+                )
+                .arg("-o")
+                .arg(&docker)
+                .status()
+                .expect("compile portable engine")
+                .success()
+        );
         let harbor = root.join(format!(
             "environment-harbor{}",
             std::env::consts::EXE_SUFFIX
@@ -361,7 +378,7 @@ mod tests {
         let status = std::process::Command::new(std::env::current_exe().expect("test executable"))
             .args([
                 "--exact",
-                "adapters::benchmark_environment::tests::discovers_the_user_docker_cli_without_a_terminal_path",
+                "libs::benchmark_environment::tests::discovers_the_user_docker_cli_without_a_terminal_path",
                 "--nocapture",
             ])
             .env(CHILD_HOME, &root)
@@ -387,12 +404,14 @@ mod tests {
         assert_eq!(report.harbor, DependencyState::Ready);
         let audit = std::fs::read_to_string(bootstrap.join("uv.audit")).expect("install audit");
         assert!(audit.contains("harbor==0.26.0"));
-        assert!(audit.contains(
-            &root
-                .join("benchmark-tools/environments")
-                .to_string_lossy()
-                .to_string()
-        ));
+        assert!(
+            audit.contains(
+                &root
+                    .join("benchmark-tools/environments")
+                    .to_string_lossy()
+                    .to_string()
+            )
+        );
         assert!(super::super::harbor::executable(&root).starts_with(&root));
         std::fs::remove_dir_all(root).expect("cleanup");
     }

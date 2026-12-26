@@ -1,15 +1,15 @@
-use crate::adapters::process::run_owned_command;
-use crate::domain::benchmark_task::{
+use crate::errors::AppError;
+use crate::libs::process::run_owned_command;
+use crate::models::domain::benchmark_task::{
     BenchmarkAgentProfile, BenchmarkEvaluationCheck, BenchmarkEvaluationReport,
     BenchmarkExecutionMetrics, BenchmarkExecutionResult, BenchmarkRunner, BenchmarkTokenUsage,
 };
-use crate::error::AppError;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 pub(crate) const HARBOR_VERSION: &str = "0.26.0";
 const MAX_REPORT_BYTES: u64 = 4 * 1024 * 1024;
@@ -100,8 +100,8 @@ pub(crate) fn executable(app_data: &Path) -> PathBuf {
 pub(crate) fn preflight(
     executable: &Path,
     cancelled: &AtomicBool,
-) -> Result<(), crate::domain::benchmark_task::BenchmarkPreflightIssueKind> {
-    use crate::domain::benchmark_task::BenchmarkPreflightIssueKind;
+) -> Result<(), crate::models::domain::benchmark_task::BenchmarkPreflightIssueKind> {
+    use crate::models::domain::benchmark_task::BenchmarkPreflightIssueKind;
     let version = run_owned_command(
         Command::new(executable)
             .arg("--version")
@@ -164,7 +164,8 @@ fn parse_trial(
     profile: &BenchmarkAgentProfile,
     duration_ms: u64,
 ) -> Result<BenchmarkExecutionResult, AppError> {
-    let trial: HarborTrial = serde_json::from_str(text).map_err(|_| AppError::InvalidBenchmark)?;
+    let trial: HarborTrial = serde_json::from_str(text)
+        .map_err(|error| AppError::InvalidBenchmark.with_source(error))?;
     let agent_name = if profile.agent_kind == "claude" {
         "claude-code"
     } else {
@@ -180,11 +181,11 @@ fn parse_trial(
     let duration_ms = match (&trial.started_at, &trial.finished_at) {
         (Some(started), Some(finished)) => {
             let started = chrono::DateTime::parse_from_rfc3339(started)
-                .map_err(|_| AppError::InvalidBenchmark)?;
+                .map_err(|error| AppError::InvalidBenchmark.with_source(error))?;
             let finished = chrono::DateTime::parse_from_rfc3339(finished)
-                .map_err(|_| AppError::InvalidBenchmark)?;
+                .map_err(|error| AppError::InvalidBenchmark.with_source(error))?;
             u64::try_from((finished - started).num_milliseconds())
-                .map_err(|_| AppError::InvalidBenchmark)?
+                .map_err(|error| AppError::InvalidBenchmark.with_source(error))?
         }
         _ if duration_ms > 0 => duration_ms,
         _ => return Err(AppError::InvalidBenchmark),
@@ -275,13 +276,7 @@ fn parse_trial(
             tool_call_count: 0,
             tool_calls: Vec::new(),
         }),
-        finished_at_ms: i64::try_from(
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map_err(|_| AppError::WorkerFailed)?
-                .as_millis(),
-        )
-        .map_err(|_| AppError::WorkerFailed)?,
+        finished_at_ms: crate::now_ms()?,
     })
 }
 
@@ -297,13 +292,13 @@ fn completed_trial(
     }
     let mut imported = None;
     for entry in std::fs::read_dir(job)
-        .map_err(|_| AppError::TaskResultFailed)?
+        .map_err(|error| AppError::TaskResultFailed.with_source(error))?
         .take(101)
     {
-        let entry = entry.map_err(|_| AppError::TaskResultFailed)?;
+        let entry = entry.map_err(|error| AppError::TaskResultFailed.with_source(error))?;
         if !entry
             .file_type()
-            .map_err(|_| AppError::TaskResultFailed)?
+            .map_err(|error| AppError::TaskResultFailed.with_source(error))?
             .is_dir()
         {
             continue;
@@ -318,7 +313,8 @@ fn completed_trial(
         {
             return Err(AppError::TaskResultFailed);
         }
-        let text = std::fs::read_to_string(&path).map_err(|_| AppError::TaskResultFailed)?;
+        let text = std::fs::read_to_string(&path)
+            .map_err(|error| AppError::TaskResultFailed.with_source(error))?;
         if let Ok(result) = parse_trial(&text, task, profile, duration_ms) {
             if result.termination_reason.as_deref() == Some("cancelled") {
                 continue;
@@ -346,8 +342,10 @@ pub(crate) fn run_trial(
         .parent()
         .ok_or(AppError::TaskPreparationFailed)?
         .join("harbor");
-    std::fs::create_dir_all(&root).map_err(|_| AppError::TaskPreparationFailed)?;
-    let root = std::fs::canonicalize(root).map_err(|_| AppError::TaskPreparationFailed)?;
+    std::fs::create_dir_all(&root)
+        .map_err(|error| AppError::TaskPreparationFailed.with_source(error))?;
+    let root = std::fs::canonicalize(root)
+        .map_err(|error| AppError::TaskPreparationFailed.with_source(error))?;
     let job = root.join("trial");
     let started = Instant::now();
     let previous = completed_trial(&job, task, profile, 0)?;
@@ -359,9 +357,9 @@ pub(crate) fn run_trial(
         std::fs::write(
             &config,
             serde_json::to_vec_pretty(&job_config(runner, task, profile, &root)?)
-                .map_err(|_| AppError::InvalidBenchmark)?,
+                .map_err(|error| AppError::InvalidBenchmark.with_source(error))?,
         )
-        .map_err(|_| AppError::TaskPreparationFailed)?;
+        .map_err(|error| AppError::TaskPreparationFailed.with_source(error))?;
         let mut command = Command::new(executable);
         if job.join("config.json").is_file() {
             command.args(["jobs", "resume", "--job-path"]).arg(&job);
@@ -384,13 +382,7 @@ pub(crate) fn run_trial(
                     metrics: None,
                     report: None,
                     termination_reason: Some("timed_out".into()),
-                    finished_at_ms: i64::try_from(
-                        SystemTime::now()
-                            .duration_since(UNIX_EPOCH)
-                            .map_err(|_| AppError::WorkerFailed)?
-                            .as_millis(),
-                    )
-                    .map_err(|_| AppError::WorkerFailed)?,
+                    finished_at_ms: crate::now_ms()?,
                 });
             }
             process.map_err(|_| AppError::BenchmarkVerifierUnavailable)?;
@@ -399,8 +391,8 @@ pub(crate) fn run_trial(
     };
     let (result, trial_directory) = imported;
     // Keep a safe, typed report rather than copying upstream credentials or exception tracebacks.
-    std::fs::write(workspace.join("harbor-report.json"), serde_json::to_vec_pretty(&serde_json::json!({"runnerVersion":HARBOR_VERSION,"report":result.report,"metrics":result.metrics,"terminationReason":result.termination_reason})).map_err(|_| AppError::TaskResultFailed)?)
-        .map_err(|_| AppError::TaskResultFailed)?;
+    std::fs::write(workspace.join("harbor-report.json"), serde_json::to_vec_pretty(&serde_json::json!({"runnerVersion":HARBOR_VERSION,"report":result.report,"metrics":result.metrics,"terminationReason":result.termination_reason})).map_err(|error| AppError::TaskResultFailed.with_source(error))?)
+        .map_err(|error| AppError::TaskResultFailed.with_source(error))?;
     let artifacts = trial_directory.join("artifacts");
     if artifacts.exists() {
         copy_artifacts(&artifacts, &workspace.join("artifacts"), &mut 0, &mut 0)?;
@@ -416,22 +408,27 @@ fn copy_artifacts(
     bytes: &mut u64,
 ) -> Result<(), AppError> {
     if std::fs::symlink_metadata(source)
-        .map_err(|_| AppError::TaskResultFailed)?
+        .map_err(|error| AppError::TaskResultFailed.with_source(error))?
         .file_type()
         .is_symlink()
     {
         return Err(AppError::TaskResultFailed);
     }
-    std::fs::create_dir_all(target).map_err(|_| AppError::TaskResultFailed)?;
-    for entry in std::fs::read_dir(source).map_err(|_| AppError::TaskResultFailed)? {
-        let entry = entry.map_err(|_| AppError::TaskResultFailed)?;
+    std::fs::create_dir_all(target)
+        .map_err(|error| AppError::TaskResultFailed.with_source(error))?;
+    for entry in
+        std::fs::read_dir(source).map_err(|error| AppError::TaskResultFailed.with_source(error))?
+    {
+        let entry = entry.map_err(|error| AppError::TaskResultFailed.with_source(error))?;
         *files += 1;
-        let metadata = entry.metadata().map_err(|_| AppError::TaskResultFailed)?;
+        let metadata = entry
+            .metadata()
+            .map_err(|error| AppError::TaskResultFailed.with_source(error))?;
         if *files > 1000
             || *bytes > 20 * 1024 * 1024
             || entry
                 .file_type()
-                .map_err(|_| AppError::TaskResultFailed)?
+                .map_err(|error| AppError::TaskResultFailed.with_source(error))?
                 .is_symlink()
         {
             return Err(AppError::TaskResultFailed);
@@ -444,7 +441,7 @@ fn copy_artifacts(
                 return Err(AppError::TaskResultFailed);
             }
             std::fs::copy(entry.path(), target.join(entry.file_name()))
-                .map_err(|_| AppError::TaskResultFailed)?;
+                .map_err(|error| AppError::TaskResultFailed.with_source(error))?;
         }
     }
     Ok(())
@@ -453,7 +450,7 @@ fn copy_artifacts(
 #[cfg(test)]
 mod tests {
     use super::parse_trial;
-    use crate::domain::benchmark_task::BenchmarkAgentProfile;
+    use crate::models::domain::benchmark_task::BenchmarkAgentProfile;
 
     /// Minimal upstream protocol fixture; deliberately excludes prompts, credentials and traces.
     fn trial() -> serde_json::Value {
@@ -467,7 +464,7 @@ mod tests {
 
     #[test]
     fn recovers_a_finished_job_and_imports_only_its_report_and_artifacts() {
-        use crate::domain::benchmark_task::BenchmarkRunner;
+        use crate::models::domain::benchmark_task::BenchmarkRunner;
         use std::sync::atomic::AtomicBool;
         use std::time::Duration;
         let root =
@@ -546,7 +543,7 @@ mod tests {
             version: Some("1.2.3".into()),
             ..Default::default()
         };
-        let runner = crate::domain::benchmark_task::BenchmarkRunner::Harbor {
+        let runner = crate::models::domain::benchmark_task::BenchmarkRunner::Harbor {
             dataset: "terminal-bench".into(),
             version: "2.0".into(),
         };
