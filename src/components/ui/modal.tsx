@@ -6,25 +6,15 @@ import { Caption } from "./controls";
 import { tr } from "../../utils/i18n";
 
 type ModalProps = {
-	/**
-	 * Accessible title of the form.
-	 */
+	/** Accessible title of the form. */
 	title: string;
-	/**
-	 * Optional explanation below the title.
-	 */
+	/** Optional explanation below the title. */
 	description?: string;
-	/**
-	 * Keep the dialog open until the mutation finishes.
-	 */
+	/** Keep the dialog open until the mutation finishes. */
 	busy?: boolean;
-	/**
-	 * Return focus to the trigger.
-	 */
+	/** Return focus to the trigger. */
 	close: () => void;
-	/**
-	 * Form fields and optional footer.
-	 */
+	/** Form fields and optional footer. */
 	children: JSX.Element;
 };
 

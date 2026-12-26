@@ -12,38 +12,24 @@ import { Modal, type ModalProps } from "./ui/modal";
 
 type Edit =
 	| {
-			/**
-			 * A new workspace starts with a blank name and managed storage.
-			 */
+			/** A new workspace starts with a blank name and managed storage. */
 			type: "create";
 	  }
 	| {
-			/**
-			 * Action chosen in the item menu.
-			 */
+			/** Action chosen in the item menu. */
 			type: "rename" | "remove";
-			/**
-			 * Stable item identifier at the time the menu opened.
-			 */
+			/** Stable item identifier at the time the menu opened. */
 			id: string;
-			/**
-			 * Original label used for the title and destructive confirmation.
-			 */
+			/** Original label used for the title and destructive confirmation. */
 			name: string;
-			/**
-			 * Storage ownership determines the cleanup and confirmation requirements.
-			 */
+			/** Storage ownership determines the cleanup and confirmation requirements. */
 			kind: "managed" | "external" | "task";
 	  };
 
 type WorkspaceDialogProps = Pick<ModalProps, "close"> & {
-	/**
-	 * Navigation item selected for editing.
-	 */
+	/** Navigation item selected for editing. */
 	edit: Edit;
-	/**
-	 * Reset the task composer to the specified workspace.
-	 */
+	/** Reset the task composer to the specified workspace. */
 	compose: (id: string | null) => void;
 };
 

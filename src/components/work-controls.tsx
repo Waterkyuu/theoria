@@ -11,29 +11,19 @@ import { type Kind } from "../types/work";
 type Picker = ReturnType<typeof useAgentMenu>;
 
 type SendProps = {
-	/**
-	 * Spoken action name for the icon-only button.
-	 */
+	/** Spoken action name for the icon-only button. */
 	label: string;
-	/**
-	 * Mirror the Enter submission guard.
-	 */
+	/** Mirror the Enter submission guard. */
 	disabled: boolean;
-	/**
-	 * Dispatch the current draft.
-	 */
+	/** Dispatch the current draft. */
 	send: () => void;
 };
 type EnvironmentProps = {
-	/**
-	 * Shared open menu and local agent status.
-	 */
+	/** Shared open menu and local agent status. */
 	picker: Picker;
 };
 type AgentListProps = EnvironmentProps & {
-	/**
-	 * Omit to inspect all agents without changing selections.
-	 */
+	/** Omit to inspect all agents without changing selections. */
 	choose?: (kind: Kind) => void;
 };
 

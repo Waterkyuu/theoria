@@ -50,96 +50,58 @@ import { WorkspaceDialog, type Edit } from "./workspace-dialog";
 import type { Status } from "../types/work";
 
 type Task = {
-	/**
-	 * Stable task identifier for navigation and edits.
-	 */
+	/** Stable task identifier for navigation and edits. */
 	id: string;
-	/**
-	 * User-visible title in the sidebar.
-	 */
+	/** User-visible title in the sidebar. */
 	title: string;
-	/**
-	 * Determines the task detail screen.
-	 */
+	/** Determines the task detail screen. */
 	kind: "work" | "benchmark";
-	/**
-	 * Null for personal tasks in Recent.
-	 */
+	/** Null for personal tasks in Recent. */
 	workspaceId: string | null;
-	/**
-	 * Active benchmark tasks cannot be deleted.
-	 */
+	/** Active benchmark tasks cannot be deleted. */
 	status: Status;
-	/**
-	 * Display a pin even when the pointer leaves the item.
-	 */
+	/** Display a pin even when the pointer leaves the item. */
 	pinned: boolean;
 };
 
 type NamedMount = Mount & {
-	/**
-	 * Name of the mounted benchmark at the pinned version.
-	 */
+	/** Name of the mounted benchmark at the pinned version. */
 	name: string;
 };
 
 type NavProps = {
-	/**
-	 * Top-level destination.
-	 */
+	/** Top-level destination. */
 	name: Exclude<Page["name"], "work" | "benchmark">;
-	/**
-	 * Native icon from the shared Lucide set.
-	 */
+	/** Native icon from the shared Lucide set. */
 	icon: string;
-	/**
-	 * Visible localized name.
-	 */
+	/** Visible localized name. */
 	label: string;
 };
 
 type SectionProps = {
-	/**
-	 * Sidebar section heading.
-	 */
+	/** Sidebar section heading. */
 	label: string;
-	/**
-	 * Parent-owned disclosure state.
-	 */
+	/** Parent-owned disclosure state. */
 	open: Signal<boolean>;
-	/**
-	 * Accessible name of the adjacent plus action.
-	 */
+	/** Accessible name of the adjacent plus action. */
 	addLabel: string;
-	/**
-	 * Start the matching creation flow.
-	 */
+	/** Start the matching creation flow. */
 	add: () => void;
 };
 
 type GroupProps = Pick<NavProps, "label" | "icon"> & {
-	/**
-	 * Number of items available before expansion.
-	 */
+	/** Number of items available before expansion. */
 	count: number;
-	/**
-	 * Expand task groups when a workspace is first shown.
-	 */
+	/** Expand task groups when a workspace is first shown. */
 	expanded?: boolean;
-	/**
-	 * Rows scoped to the current workspace.
-	 */
+	/** Rows scoped to the current workspace. */
 	children: JSX.Element;
 };
 
 type ActionsProps = {
-	/**
-	 * Subject of the menu.
-	 */
+	/** Subject of the menu. */
 	item: Workspace | Task;
-	/**
-	 * Reveal secondary controls while the row is hovered.
-	 */
+	/** Reveal secondary controls while the row is hovered. */
 	visible: boolean;
 };
 
@@ -250,9 +212,7 @@ const Section = (props: SectionProps) => {
  * <Shell><Compose /></Shell>
  */
 const Shell = (props: {
-	/**
-	 * Routed content remains mounted when the sidebar collapses.
-	 */
+	/** Routed content remains mounted when the sidebar collapses. */
 	children: JSX.Element;
 }) => {
 	const folders = signal(true);
@@ -383,9 +343,7 @@ const Shell = (props: {
  * <WorkspaceRow space={space()} />
  */
 const WorkspaceRow = (props: {
-	/**
-	 * Registration providing the workspace tree and actions.
-	 */
+	/** Registration providing the workspace tree and actions. */
 	space: Workspace;
 }) => {
 	const open = signal(true);
@@ -464,9 +422,7 @@ const Group = (props: GroupProps) => {
  * <WorkspaceTree id={space.id} />
  */
 const WorkspaceTree = (props: {
-	/**
-	 * Current workspace identifier for each scoped request.
-	 */
+	/** Current workspace identifier for each scoped request. */
 	id: string;
 }) => {
 	const tasks = resource(
@@ -557,9 +513,7 @@ const WorkspaceTree = (props: {
  * <TaskRow task={task()} />
  */
 const TaskRow = (props: {
-	/**
-	 * Task in the current group or personal history.
-	 */
+	/** Task in the current group or personal history. */
 	task: Task;
 }) => {
 	const hover = signal(false);

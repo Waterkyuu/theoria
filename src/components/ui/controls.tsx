@@ -3,40 +3,24 @@ import { Button, Input } from "nsh/base";
 import { collapsed } from "../../stores/desktop";
 
 type ActionProps = {
-	/**
-	 * Visible command.
-	 */
+	/** Visible command. */
 	label: string;
-	/**
-	 * Activation handler.
-	 */
+	/** Activation handler. */
 	onPress: () => void;
-	/**
-	 * Emphasize the main form action.
-	 */
+	/** Emphasize the main form action. */
 	primary?: boolean;
-	/**
-	 * Block duplicate requests while submitting.
-	 */
+	/** Block duplicate requests while submitting. */
 	disabled?: boolean;
 };
 
 type FieldProps = {
-	/**
-	 * Text owned by the current form.
-	 */
+	/** Text owned by the current form. */
 	value: string;
-	/**
-	 * Hint for empty inputs.
-	 */
+	/** Hint for empty inputs. */
 	placeholder: string;
-	/**
-	 * Push native edits into the owning form.
-	 */
+	/** Push native edits into the owning form. */
 	onChange: (value: string) => void;
-	/**
-	 * Stable handle for interaction tests.
-	 */
+	/** Stable handle for interaction tests. */
 	testID?: string;
 };
 
@@ -47,13 +31,9 @@ type FieldProps = {
  * <Header title="Skills" />
  */
 const Header = (props: {
-	/**
-	 * Current page title.
-	 */
+	/** Current page title. */
 	title: string;
-	/**
-	 * Page-specific commands.
-	 */
+	/** Page-specific commands. */
 	trailing?: JSX.Element;
 }) => (
 	<View
