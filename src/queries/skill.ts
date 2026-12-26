@@ -1,5 +1,4 @@
 import { Shell, Skills, Work } from "theoria-native";
-import type { Skill } from "~/types/work";
 
 /**
  * Share the personal library across visits until a skill or mount changes.
@@ -28,7 +27,7 @@ const mountedSkills = (id: string) => ({
  */
 const taskSkills = (id: string | null) => ({
 	queryKey: ["skills", "eligible", id],
-	queryFn: async () => (await Work.skills(id)) as Skill[],
+	queryFn: () => Work.skills(id),
 });
 
 export { skillLibrary, mountedSkills, taskSkills };

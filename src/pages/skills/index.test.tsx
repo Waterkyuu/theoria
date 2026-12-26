@@ -90,3 +90,57 @@ test("the skill pager exposes the current page and updates the visible rows", as
 	await app.waitFor("text:Skill 1");
 	expect(app.enabled("label:Previous")).toBe(false);
 });
+
+for (const operation of ["update", "import"]) {
+	test(`a pending Git ${operation} can be cancelled from the skill library`, async () => {
+		let finish: () => void;
+		const pending = new Promise<void>((done) => {
+			finish = done;
+		});
+		let cancellations = 0;
+		const app = await open("../../App.tsx", {
+			host: { params: { temporary: true } },
+			platform: "macos",
+			width: 1280,
+			height: 900,
+			modules: {
+				"theoria-native": {
+					"Skills.list": () => [
+						{
+							id: "local",
+							name: "Example",
+							description: "Test",
+							folder: "example",
+							source: "git",
+							mounts: [],
+						},
+					],
+					"Skills.updateGit": () => pending,
+					"Skills.importGit": () => pending,
+					"Skills.cancelGit": () => {
+						cancellations++;
+						finish();
+					},
+				},
+			},
+		});
+		await app.waitFor("text:Skill Library");
+		await app.press("text:Skill Library");
+		if (operation === "update") {
+			await app.waitFor("label:Update");
+			await app.press("label:Update");
+		} else {
+			await app.press("text:Add skill");
+			await app.press("text:Import from Git");
+			await app.type(
+				"id:skill-repository",
+				"https://example.invalid/fixture.git",
+			);
+			await app.press("text:Import");
+		}
+		await app.waitFor("text:Cancel");
+		await app.press("text:Cancel");
+		await app.waitFor("text:Cancel", { state: "gone" });
+		expect(cancellations).toBe(1);
+	});
+}

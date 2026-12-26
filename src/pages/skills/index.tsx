@@ -27,7 +27,7 @@ import { refresh, Workspaces } from "~/stores/desktop";
 import { report } from "~/utils/error";
 import { t } from "nsh/i18n";
 import { SkillEditor } from "./components/skill-editor";
-import type { Document, Editor } from "~/types/skill";
+import type { Editor } from "~/types/skill";
 
 type Panel = "add" | "create" | "git" | null;
 const PAGE_SIZE = 8;
@@ -37,7 +37,8 @@ const SkillLibrary = () => {
 	const editor = signal<Editor | null>(null);
 	const panel = signal<Panel>(null);
 	const managing = signal<string | null>(null);
-	const busy = signal(false);
+	const pending = signal<"git" | "other" | null>(null);
+	const busy = computed(() => pending() !== null);
 	const url = signal("");
 	const query = signal("");
 	const filter = signal("all");
@@ -79,9 +80,18 @@ const SkillLibrary = () => {
 				? [...new Set([...old, ...ids])]
 				: old.filter((id) => !ids.includes(id)),
 		);
-	const change = async (job: () => Promise<void>) => {
+	/**
+	 * Serialize library writes and expose cancellation while a Git clone is active.
+	 *
+	 * @example
+	 * await change(() => Skills.importGit(url()), "git");
+	 */
+	const change = async (
+		job: () => Promise<void>,
+		operation: "git" | "other" = "other",
+	) => {
 		if (busy()) return;
-		busy.set(true);
+		pending.set(operation);
 		try {
 			await job();
 			panel.set(null);
@@ -90,12 +100,12 @@ const SkillLibrary = () => {
 		} catch (error) {
 			report(error);
 		} finally {
-			busy.set(false);
+			pending.set(null);
 			refresh();
 		}
 	};
 	const edit = async (id: string) => {
-		const document = (await Skills.read(id)) as Document;
+		const document = await Skills.read(id);
 		if (!Object.hasOwn(document.files, "SKILL.md")) {
 			report(t("skills.missingManifest"));
 			return;
@@ -159,7 +169,7 @@ const SkillLibrary = () => {
 					<Button
 						disabled={busy()}
 						accessibilityLabel={t("skills.update")}
-						onPress={() => change(() => Skills.updateGit(item.id))}
+						onPress={() => change(() => Skills.updateGit(item.id), "git")}
 					>
 						<Icon icon={RefreshCw} />
 					</Button>
@@ -205,6 +215,12 @@ const SkillLibrary = () => {
 										{t("skills.description")}
 									</Text>
 								</View>
+								<If when={pending() === "git" && panel() !== "git"}>
+									<Action
+										label={t("common.cancel")}
+										onPress={() => Skills.cancelGit().catch(report)}
+									/>
+								</If>
 								<Popover
 									align="end"
 									offset={6}
@@ -367,16 +383,27 @@ const SkillLibrary = () => {
 							close={() => panel.set(null)}
 						>
 							<Field
+								testID="skill-repository"
 								value={url()}
 								onChange={url.set}
 								placeholder={t("skills.repository")}
 							/>
-							<Action
-								label={t("skills.import")}
-								primary
-								disabled={busy() || !url().trim()}
-								onPress={() => change(() => Skills.importGit(url()))}
-							/>
+							<If
+								when={pending() === "git"}
+								else={
+									<Action
+										label={t("skills.import")}
+										primary
+										disabled={busy() || !url().trim()}
+										onPress={() => change(() => Skills.importGit(url()), "git")}
+									/>
+								}
+							>
+								<Action
+									label={t("common.cancel")}
+									onPress={() => Skills.cancelGit().catch(report)}
+								/>
+							</If>
 						</Modal>
 					</If>
 					<If when={managed()}>

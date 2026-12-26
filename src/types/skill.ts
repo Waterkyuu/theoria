@@ -1,11 +1,4 @@
-type Document = {
-	/** Text files keyed by paths relative to the skill root. */
-	files: Record<string, string>;
-	/** Includes empty folders that cannot be inferred from the text files. */
-	directories: string[];
-	/** Opaque files stay on disk throughout editing. */
-	retainedFiles: Record<string, string>;
-};
+import type { SkillDocument as Document } from "theoria-native";
 
 type Editor = {
 	/** Only edits to existing skills have a persistent identifier. */
