@@ -1,11 +1,9 @@
 import {
 	batch,
 	computed,
-	effect,
 	type JSX,
 	LayoutAnimation,
 	reduceMotion,
-	resource,
 	Scroll,
 	signal,
 	type Signal,
@@ -39,35 +37,22 @@ import {
 	go,
 	page,
 	refresh,
-	revision,
 	Workspaces,
 	workspace,
 } from "../stores/desktop";
-import { type Mount, type Page, type Workspace } from "../types/navigation";
+import {
+	type Mount,
+	type Page,
+	type Workspace,
+	type TaskSummary,
+} from "../types/navigation";
 import { report } from "../utils/error";
 import { tr } from "../utils/i18n";
 import { WorkspaceDialog, type Edit } from "./workspace-dialog";
-import type { Status } from "../types/work";
-
-type Task = {
-	/** Stable task identifier for navigation and edits. */
-	id: string;
-	/** User-visible title in the sidebar. */
-	title: string;
-	/** Determines the task detail screen. */
-	kind: "work" | "benchmark";
-	/** Null for personal tasks in Recent. */
-	workspaceId: string | null;
-	/** Active benchmark tasks cannot be deleted. */
-	status: Status;
-	/** Display a pin even when the pointer leaves the item. */
-	pinned: boolean;
-};
-
-type NamedMount = Mount & {
-	/** Name of the mounted benchmark at the pinned version. */
-	name: string;
-};
+import { useQuery } from "~/hooks/use-query";
+import { taskList } from "~/queries/task";
+import { mountedSkills } from "~/queries/skill";
+import { workspaces, workspaceMounts } from "~/queries/workspace";
 
 type NavProps = {
 	/** Top-level destination. */
@@ -100,7 +85,7 @@ type GroupProps = Pick<NavProps, "label" | "icon"> & {
 
 type ActionsProps = {
 	/** Subject of the menu. */
-	item: Workspace | Task;
+	item: Workspace | TaskSummary;
 	/** Reveal secondary controls while the row is hovered. */
 	visible: boolean;
 };
@@ -217,21 +202,9 @@ const Shell = (props: {
 }) => {
 	const folders = signal(true);
 	const recent = signal(true);
-	const roots = resource(
-		revision,
-		async () => (await Native.workspaces()) as Workspace[],
-		{ initialValue: [] },
-	);
-	const history = resource(
-		revision,
-		async () => (await Native.tasks(null)) as Task[],
-	);
-	effect(() => {
-		if (roots.error()) report(roots.error());
-	});
-	effect(() => {
-		if (history.error()) report(history.error());
-	});
+	const roots = useQuery(workspaces);
+	const spaces = computed(() => roots().data ?? []);
+	const history = useQuery(() => taskList(null));
 
 	return (
 		<View class="flex-1 flex-row bg-background text-foreground">
@@ -292,7 +265,7 @@ const Shell = (props: {
 							add={() => edit.set({ type: "create" })}
 						/>
 						<If when={folders()}>
-							<Each of={roots()} key={(w) => w.id}>
+							<Each of={spaces()} key={(w) => w.id}>
 								{(space) => <WorkspaceRow space={space()} />}
 							</Each>
 						</If>
@@ -303,7 +276,7 @@ const Shell = (props: {
 							add={() => compose()}
 						/>
 						<If when={recent()}>
-							<Each of={history()} key={(t) => t.id}>
+							<Each of={history().data} key={(t) => t.id}>
 								{(task) => <TaskRow task={task()} />}
 							</Each>
 						</If>
@@ -317,7 +290,7 @@ const Shell = (props: {
 					/>
 				</View>
 			</View>
-			<Workspaces.Provider value={roots}>{props.children}</Workspaces.Provider>
+			<Workspaces.Provider value={spaces}>{props.children}</Workspaces.Provider>
 			<If when={collapsed()}>
 				<View class="absolute left-[96px] top-[14px] z-10">
 					<ToggleSidebar />
@@ -425,27 +398,9 @@ const WorkspaceTree = (props: {
 	/** Current workspace identifier for each scoped request. */
 	id: string;
 }) => {
-	const tasks = resource(
-		revision,
-		async () => (await Native.tasks(props.id)) as Task[],
-	);
-	const skills = resource(revision, (): Promise<string[]> =>
-		Native.skills(props.id),
-	);
-	const mounts = resource(revision, async (_, { signal }) => {
-		const rows: NamedMount[] = [];
-		for (let page = 0; !signal.aborted; page++) {
-			const chunk = (await Native.mounts(props.id, page)) as NamedMount[];
-			rows.push(...chunk);
-			if (chunk.length < 30) break;
-		}
-		return rows;
-	});
-	for (const data of [tasks, skills, mounts]) {
-		effect(() => {
-			if (data.error()) report(data.error());
-		});
-	}
+	const tasks = useQuery(() => taskList(props.id));
+	const skills = useQuery(() => mountedSkills(props.id));
+	const mounts = useQuery(() => workspaceMounts(props.id));
 	/**
 	 * Select the owning workspace before opening a specific mounted version.
 	 *
@@ -463,19 +418,19 @@ const WorkspaceTree = (props: {
 			<Group
 				label={tr("Tasks", "任务")}
 				icon={Target}
-				count={tasks()?.length ?? 0}
+				count={tasks().data?.length ?? 0}
 				expanded
 			>
-				<Each of={tasks()} key={(task) => task.id}>
+				<Each of={tasks().data} key={(task) => task.id}>
 					{(task) => <TaskRow task={task()} />}
 				</Each>
 			</Group>
 			<Group
 				label={tr("Benchmarks", "基准测试")}
 				icon={Columns3}
-				count={mounts()?.length ?? 0}
+				count={mounts().data?.length ?? 0}
 			>
-				<Each of={mounts()} key={(m) => m.id}>
+				<Each of={mounts().data} key={(m) => m.id}>
 					{(mount) => (
 						<Button
 							class="h-8 justify-center rounded-[8px] pl-12 pr-2 hover:bg-sidebar-accent focus-visible:bg-sidebar-accent transition duration-150 motion-reduce:transition-none active:opacity-70"
@@ -489,9 +444,9 @@ const WorkspaceTree = (props: {
 			<Group
 				label={tr("Mounted skills", "已挂载技能")}
 				icon={Puzzle}
-				count={skills()?.length ?? 0}
+				count={skills().data?.length ?? 0}
 			>
-				<Each of={skills()}>
+				<Each of={skills().data}>
 					{(name) => (
 						<Button
 							class="h-8 justify-center rounded-[8px] pl-12 pr-2 hover:bg-sidebar-accent focus-visible:bg-sidebar-accent transition duration-150 motion-reduce:transition-none active:opacity-70"
@@ -514,7 +469,7 @@ const WorkspaceTree = (props: {
  */
 const TaskRow = (props: {
 	/** Task in the current group or personal history. */
-	task: Task;
+	task: TaskSummary;
 }) => {
 	const hover = signal(false);
 	/**
