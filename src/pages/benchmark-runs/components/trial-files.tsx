@@ -5,27 +5,17 @@ import { tr } from "../../../utils/i18n";
 import { useOperation } from "../../../hooks/use-benchmark";
 
 type Artifact = {
-	/**
-	 * Path relative to the trial workspace.
-	 */
+	/** Path relative to the trial workspace. */
 	path: string;
-	/**
-	 * Type of file change.
-	 */
+	/** Type of file change. */
 	change: string;
-	/**
-	 * File size in bytes.
-	 */
+	/** File size in bytes. */
 	sizeBytes: number;
 };
 type Preview = Pick<Artifact, "path"> & {
-	/**
-	 * Bounded UTF-8 preview for text files.
-	 */
+	/** Bounded UTF-8 preview for text files. */
 	text: string | null;
-	/**
-	 * Preview omitted trailing content.
-	 */
+	/** Preview omitted trailing content. */
 	truncated: boolean;
 };
 
@@ -33,13 +23,9 @@ type Preview = Pick<Artifact, "path"> & {
  * Files remain local. The bridge sends a bounded preview only after selection.
  */
 const TrialFiles = (props: {
-	/**
-	 * Task identifier.
-	 */
+	/** Task identifier. */
 	task: string;
-	/**
-	 * Finished trial identifier.
-	 */
+	/** Finished trial identifier. */
 	trial: string;
 }) => {
 	const files = signal<Artifact[]>(),

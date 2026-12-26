@@ -10,156 +10,84 @@ import { type Kind, type Status } from "../../types/work";
 import { TrialFiles } from "./components/trial-files";
 
 type TrialDetail = {
-	/**
-	 * Task sent to the agent.
-	 */
+	/** Task sent to the agent. */
 	prompt: string;
-	/**
-	 * Final answer if the agent finished.
-	 */
+	/** Final answer if the agent finished. */
 	response: string | null;
-	/**
-	 * Measurements reported by this agent.
-	 */
+	/** Measurements reported by this agent. */
 	metrics: {
-		/**
-		 * Total elapsed milliseconds.
-		 */
+		/** Total elapsed milliseconds. */
 		durationMs: number;
-		/**
-		 * Total reported token count.
-		 */
+		/** Total reported token count. */
 		tokens: number | null;
-		/**
-		 * Number of tool invocations.
-		 */
+		/** Number of tool invocations. */
 		toolCalls: number;
 	} | null;
-	/**
-	 * Evaluation results available after scoring.
-	 */
+	/** Evaluation results available after scoring. */
 	report: {
-		/**
-		 * Automatic checks in case order.
-		 */
+		/** Automatic checks in case order. */
 		checks: {
-			/**
-			 * Check discriminant.
-			 */
+			/** Check discriminant. */
 			kind: string;
-			/**
-			 * Individual check verdict.
-			 */
+			/** Individual check verdict. */
 			passed: boolean;
-			/**
-			 * Safe diagnostic identifier.
-			 */
+			/** Safe diagnostic identifier. */
 			message: string;
 		}[];
 	} | null;
 };
 type Trial = {
-	/**
-	 * Execution cell identifier.
-	 */
+	/** Execution cell identifier. */
 	id: string;
-	/**
-	 * Experiment column.
-	 */
+	/** Experiment column. */
 	agentId: string;
-	/**
-	 * Captured case name.
-	 */
+	/** Captured case name. */
 	case: string;
-	/**
-	 * One-based repetition.
-	 */
+	/** One-based repetition. */
 	attempt: number;
-	/**
-	 * Execution lifecycle.
-	 */
+	/** Execution lifecycle. */
 	phase: string;
-	/**
-	 * Verdict or latest termination reason.
-	 */
+	/** Verdict or latest termination reason. */
 	status: string;
-	/**
-	 * Only the inspected cell carries full content.
-	 */
+	/** Only the inspected cell carries full content. */
 	detail: TrialDetail | null;
 };
 type Run = {
-	/**
-	 * Persisted benchmark task.
-	 */
+	/** Persisted benchmark task. */
 	id: string;
-	/**
-	 * Captured benchmark name.
-	 */
+	/** Captured benchmark name. */
 	name: string;
-	/**
-	 * Published version under evaluation.
-	 */
+	/** Published version under evaluation. */
 	versionNumber: number;
-	/**
-	 * Aggregate status.
-	 */
+	/** Aggregate status. */
 	status: Status;
-	/**
-	 * Why the run ended early.
-	 */
+	/** Why the run ended early. */
 	completionReason: string | null;
-	/**
-	 * Cancellation is awaiting acknowledgement.
-	 */
+	/** Cancellation is awaiting acknowledgement. */
 	cancelRequested: boolean;
-	/**
-	 * Frozen workspace permission.
-	 */
+	/** Frozen workspace permission. */
 	fileAccess: string;
-	/**
-	 * Frozen process permission.
-	 */
+	/** Frozen process permission. */
 	commandExecution: string;
-	/**
-	 * Selected cases.
-	 */
+	/** Selected cases. */
 	caseCount: number;
-	/**
-	 * Total cells across all pages.
-	 */
+	/** Total cells across all pages. */
 	trialCount: number;
-	/**
-	 * Current page of execution cells.
-	 */
+	/** Current page of execution cells. */
 	trials: Trial[];
-	/**
-	 * A summary for each selected product profile.
-	 */
+	/** A summary for each selected product profile. */
 	agents: {
-		/**
-		 * Profile column identifier.
-		 */
+		/** Profile column identifier. */
 		id: string;
-		/**
-		 * Local agent product.
-		 */
+		/** Local agent product. */
 		kind: Kind;
-		/**
-		 * User-requested model or the local default.
-		 */
+		/** User-requested model or the local default. */
 		model: string | null;
-		/**
-		 * Passing cells.
-		 */
+		/** Passing cells. */
 		passed: number;
-		/**
-		 * Completed cells.
-		 */
+		/** Completed cells. */
 		finished: number;
-		/**
-		 * Scheduled cells.
-		 */
+		/** Scheduled cells. */
 		total: number;
 	}[];
 };
@@ -174,9 +102,7 @@ const active = (run: Run) =>
  * discard superseded reads on navigation, page changes or trial selection.
  */
 const BenchmarkDetail = (props: {
-	/**
-	 * Selected evaluation task.
-	 */
+	/** Selected evaluation task. */
 	id: string;
 }) => {
 	const run = signal<Run>(),
