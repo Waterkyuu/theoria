@@ -532,10 +532,12 @@ mod tests {
                     .expect("tags should be readable"),
                 0
             );
-            assert!(!manager
-                .has_column("benchmark_tags", "is_system")
-                .await
-                .expect("tag schema should be readable"));
+            assert!(
+                !manager
+                    .has_column("benchmark_tags", "is_system")
+                    .await
+                    .expect("tag schema should be readable")
+            );
 
             database.close().await.expect("database should close");
             std::fs::remove_file(path).expect("owned database should be removed");
@@ -616,15 +618,19 @@ mod tests {
                     .expect("tags should be readable"),
                 1
             );
-            assert!(tag::Entity::find_by_id("coding")
-                .one(&database)
-                .await
-                .expect("user-defined tag should be readable")
-                .is_some());
-            assert!(!manager
-                .has_column("benchmark_tags", "is_system")
-                .await
-                .expect("tag schema should be readable"));
+            assert!(
+                tag::Entity::find_by_id("coding")
+                    .one(&database)
+                    .await
+                    .expect("user-defined tag should be readable")
+                    .is_some()
+            );
+            assert!(
+                !manager
+                    .has_column("benchmark_tags", "is_system")
+                    .await
+                    .expect("tag schema should be readable")
+            );
 
             database.close().await.expect("database should close");
             std::fs::remove_file(path).expect("owned database should be removed");

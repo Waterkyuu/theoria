@@ -1,10 +1,10 @@
-use crate::domain::benchmark::{
-    BenchmarkDetail, BenchmarkDocument, BenchmarkDraft, BenchmarkMount, BenchmarkSummary,
-    BenchmarkTag,
-};
 use crate::models::benchmark::{self as benchmark, case, draft, mount, tag, version};
-use sea_orm::sea_query::{Expr, ExprTrait, OnConflict, Query};
+use crate::models::domain::benchmark::{
+    BenchmarkDetail, BenchmarkDocument, BenchmarkDraft, BenchmarkDraftSummary, BenchmarkMount,
+    BenchmarkMountSummary, BenchmarkSummary, BenchmarkTag,
+};
 use sea_orm::TransactionTrait;
+use sea_orm::sea_query::{Expr, ExprTrait, OnConflict, Query};
 use sea_orm::{
     ActiveModelTrait, ActiveValue::Set, ColumnTrait, Condition, DatabaseConnection, DbErr,
     EntityTrait, FromQueryResult, JoinType, Order, QueryFilter, QueryOrder, QuerySelect,
@@ -100,17 +100,32 @@ impl BenchmarkRepository {
     }
 
     /// Draft lists omit document bodies so opening the catalog remains bounded.
-    pub(crate) async fn draft_ids(&self, page: u32) -> Result<Vec<String>, DbErr> {
-        draft::Entity::find()
+    pub(crate) async fn drafts(&self, page: u32) -> Result<Vec<BenchmarkDraftSummary>, DbErr> {
+        let rows = draft::Entity::find()
             .select_only()
             .column(draft::Column::Id)
+            .column_as(Expr::cust("json_extract(content_json, '$.name')"), "name")
+            .column_as(
+                Expr::cust("json_array_length(content_json, '$.cases')"),
+                "case_count",
+            )
+            .column(draft::Column::Revision)
             .order_by_desc(draft::Column::UpdatedAtMs)
             .order_by_asc(draft::Column::Id)
             .limit(30)
             .offset(u64::from(page) * 30)
             .into_tuple()
             .all(&self.database)
-            .await
+            .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(id, name, case_count, revision)| BenchmarkDraftSummary {
+                id,
+                name,
+                case_count,
+                revision,
+            })
+            .collect())
     }
 
     /// A missing draft is distinct from an empty editor document.
@@ -475,18 +490,47 @@ impl BenchmarkRepository {
         &self,
         workspace: &str,
         page: u32,
-    ) -> Result<Vec<BenchmarkMount>, DbErr> {
-        Ok(mount::Entity::find()
+    ) -> Result<Vec<BenchmarkMountSummary>, DbErr> {
+        let rows = mount::Entity::find()
+            .select_only()
+            .columns([
+                mount::Column::Id,
+                mount::Column::WorkspaceId,
+                mount::Column::BenchmarkId,
+                mount::Column::VersionId,
+                mount::Column::PinnedAtMs,
+            ])
+            .column(benchmark::Column::Name)
+            .join(
+                JoinType::InnerJoin,
+                mount::Entity::belongs_to(benchmark::Entity)
+                    .from(mount::Column::BenchmarkId)
+                    .to(benchmark::Column::Id)
+                    .into(),
+            )
             .filter(mount::Column::WorkspaceId.eq(workspace))
             .order_by_desc(mount::Column::PinnedAtMs)
             .order_by_desc(mount::Column::CreatedAtMs)
             .order_by_asc(mount::Column::Id)
             .limit(30)
             .offset(u64::from(page) * 30)
+            .into_tuple()
             .all(&self.database)
-            .await?
+            .await?;
+        Ok(rows
             .into_iter()
-            .map(mount_from_model)
+            .map(
+                |(id, workspace_id, benchmark_id, version_id, pinned_at_ms, name)| {
+                    BenchmarkMountSummary {
+                        id,
+                        workspace_id,
+                        benchmark_id,
+                        version_id,
+                        pinned_at_ms,
+                        name,
+                    }
+                },
+            )
             .collect())
     }
 
