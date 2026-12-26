@@ -1,4 +1,5 @@
-use crate::error::AppError;
+use super::snapshot::is_portable_segment;
+use crate::errors::AppError;
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -6,6 +7,10 @@ use std::io::{BufReader, Read};
 use std::path::{Path, PathBuf};
 
 const MAX_TEXT_DIFF_BYTES: u64 = 1024 * 1024;
+
+fn result_error(source: impl std::error::Error + Send + Sync + 'static) -> AppError {
+    AppError::TaskResultFailed.with_source(source)
+}
 
 /// Persisted artifact locations and file counters for one Agent Execution.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -61,7 +66,7 @@ impl ResultCollector {
             )
         })
         .await
-        .map_err(|_| AppError::TaskResultFailed)?
+        .map_err(result_error)?
     }
 }
 
@@ -183,18 +188,16 @@ fn collect_changes(
         .join("results")
         .join(task_agent_id);
     let result_directory = app_data_directory.join(&result_relative);
-    fs::create_dir_all(&result_directory).map_err(|_| AppError::TaskResultFailed)?;
+    fs::create_dir_all(&result_directory).map_err(result_error)?;
     let changes_relative_path = result_relative.join("changes.patch");
     let summary_relative_path = result_relative.join("summary.json");
-    fs::write(app_data_directory.join(&changes_relative_path), patch)
-        .map_err(|_| AppError::TaskResultFailed)?;
-    let summary_json =
-        serde_json::to_vec_pretty(&summary).map_err(|_| AppError::TaskResultFailed)?;
+    fs::write(app_data_directory.join(&changes_relative_path), patch).map_err(result_error)?;
+    let summary_json = serde_json::to_vec_pretty(&summary).map_err(result_error)?;
     fs::write(
         app_data_directory.join(&summary_relative_path),
         summary_json,
     )
-    .map_err(|_| AppError::TaskResultFailed)?;
+    .map_err(result_error)?;
 
     Ok(CollectedChanges {
         changes_relative_path: display_relative_path(&changes_relative_path),
@@ -218,24 +221,18 @@ fn collect_directory(
     directory: &Path,
     files: &mut BTreeMap<PathBuf, FileEntry>,
 ) -> Result<(), AppError> {
-    for entry in fs::read_dir(directory).map_err(|_| AppError::TaskResultFailed)? {
-        let entry = entry.map_err(|_| AppError::TaskResultFailed)?;
+    for entry in fs::read_dir(directory).map_err(result_error)? {
+        let entry = entry.map_err(result_error)?;
         let path = entry.path();
-        let relative_path = path
-            .strip_prefix(root)
-            .map_err(|_| AppError::TaskResultFailed)?
-            .to_path_buf();
+        let relative_path = path.strip_prefix(root).map_err(result_error)?.to_path_buf();
         if should_ignore(&relative_path) {
             continue;
         }
-        let file_type = entry.file_type().map_err(|_| AppError::TaskResultFailed)?;
+        let file_type = entry.file_type().map_err(result_error)?;
         if file_type.is_dir() {
             collect_directory(root, &path, files)?;
         } else if file_type.is_file() {
-            let size = entry
-                .metadata()
-                .map_err(|_| AppError::TaskResultFailed)?
-                .len();
+            let size = entry.metadata().map_err(result_error)?.len();
             files.insert(relative_path, FileEntry { path, size });
         }
     }
@@ -252,19 +249,15 @@ fn files_equal(left: &FileEntry, right: &FileEntry) -> Result<bool, AppError> {
     if left.size != right.size {
         return Ok(false);
     }
-    let left = fs::File::open(&left.path).map_err(|_| AppError::TaskResultFailed)?;
-    let right = fs::File::open(&right.path).map_err(|_| AppError::TaskResultFailed)?;
+    let left = fs::File::open(&left.path).map_err(result_error)?;
+    let right = fs::File::open(&right.path).map_err(result_error)?;
     let mut left = BufReader::new(left);
     let mut right = BufReader::new(right);
     let mut left_buffer = [0_u8; 8192];
     let mut right_buffer = [0_u8; 8192];
     loop {
-        let left_count = left
-            .read(&mut left_buffer)
-            .map_err(|_| AppError::TaskResultFailed)?;
-        let right_count = right
-            .read(&mut right_buffer)
-            .map_err(|_| AppError::TaskResultFailed)?;
+        let left_count = left.read(&mut left_buffer).map_err(result_error)?;
+        let right_count = right.read(&mut right_buffer).map_err(result_error)?;
         if left_count != right_count || left_buffer[..left_count] != right_buffer[..right_count] {
             return Ok(false);
         }
@@ -279,7 +272,7 @@ fn read_bounded_text(entry: &FileEntry) -> Result<Option<String>, AppError> {
     if entry.size > MAX_TEXT_DIFF_BYTES {
         return Ok(None);
     }
-    let bytes = fs::read(&entry.path).map_err(|_| AppError::TaskResultFailed)?;
+    let bytes = fs::read(&entry.path).map_err(result_error)?;
     Ok(String::from_utf8(bytes).ok())
 }
 
@@ -327,15 +320,6 @@ fn display_relative_path(path: &Path) -> String {
         .map(|component| component.as_os_str().to_string_lossy())
         .collect::<Vec<_>>()
         .join("/")
-}
-
-/// Accepts identifiers safe to use as one result directory segment.
-fn is_portable_segment(value: &str) -> bool {
-    !value.is_empty()
-        && value.len() <= 128
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
 }
 
 #[cfg(test)]

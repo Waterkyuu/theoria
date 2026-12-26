@@ -1,10 +1,15 @@
-use crate::domain::agent_kind::AgentKind;
-use crate::domain::task::TaskSkill;
-use crate::error::AppError;
+use crate::errors::AppError;
+use crate::models::domain::agent_kind::AgentKind;
+use crate::models::domain::task::TaskSkill;
+use crate::utils::snapshot::{create_claude_skill_directory, set_writable};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+
+fn snapshot_error(source: impl std::error::Error + Send + Sync + 'static) -> AppError {
+    AppError::TaskPreparationFailed.with_source(source)
+}
 
 /// Managed Skill copied into a new Task Baseline when no source folder wins.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -83,7 +88,7 @@ impl SnapshotService {
             )
         })
         .await
-        .map_err(|_| AppError::TaskPreparationFailed)?
+        .map_err(snapshot_error)?
     }
 
     /// Removes one complete Task tree after unlocking its frozen Baseline.
@@ -97,10 +102,10 @@ impl SnapshotService {
                 return Ok(());
             }
             make_tree_writable(&task_root)?;
-            fs::remove_dir_all(task_root).map_err(|_| AppError::TaskPreparationFailed)
+            fs::remove_dir_all(task_root).map_err(snapshot_error)
         })
         .await
-        .map_err(|_| AppError::TaskPreparationFailed)?
+        .map_err(snapshot_error)?
     }
 }
 
@@ -120,7 +125,7 @@ fn prepare_task_files(
     if task_root.exists() {
         return Err(AppError::TaskPreparationFailed);
     }
-    fs::create_dir_all(&task_root).map_err(|_| AppError::TaskPreparationFailed)?;
+    fs::create_dir_all(&task_root).map_err(snapshot_error)?;
     let prepared = prepare_task_tree(
         app_data_directory,
         &task_relative,
@@ -130,7 +135,8 @@ fn prepare_task_files(
         agents,
     );
     if prepared.is_err() {
-        drop(fs::remove_dir_all(&task_root));
+        make_tree_writable(&task_root)?;
+        fs::remove_dir_all(&task_root).map_err(snapshot_error)?;
     }
     prepared
 }
@@ -148,7 +154,7 @@ fn prepare_task_tree(
     let baseline = app_data_directory.join(&baseline_relative_path);
     match workspace_source {
         Some(source) => copy_isolated_tree(source, &baseline)?,
-        None => fs::create_dir_all(&baseline).map_err(|_| AppError::TaskPreparationFailed)?,
+        None => fs::create_dir_all(&baseline).map_err(snapshot_error)?,
     }
     sanitize_git_metadata(&baseline)?;
     let task_skills = merge_skills(
@@ -177,7 +183,7 @@ fn prepare_task_tree(
             relative_path: path_to_string(&relative_path)?,
         });
     }
-    fs::create_dir_all(task_root.join("results")).map_err(|_| AppError::TaskPreparationFailed)?;
+    fs::create_dir_all(task_root.join("results")).map_err(snapshot_error)?;
     make_tree_read_only(&baseline)?;
 
     Ok(PreparedTaskFiles {
@@ -189,7 +195,7 @@ fn prepare_task_tree(
 
 /// Copies a directory without hard links and materializes only links contained by its source root.
 fn copy_isolated_tree(source: &Path, target: &Path) -> Result<(), AppError> {
-    let source_root = fs::canonicalize(source).map_err(|_| AppError::TaskPreparationFailed)?;
+    let source_root = fs::canonicalize(source).map_err(snapshot_error)?;
     if !source_root.is_dir() {
         return Err(AppError::TaskPreparationFailed);
     }
@@ -204,37 +210,36 @@ fn copy_directory_entries(
     source_root: &Path,
     active_directories: &mut HashSet<PathBuf>,
 ) -> Result<(), AppError> {
-    let canonical_source = fs::canonicalize(source).map_err(|_| AppError::TaskPreparationFailed)?;
+    let canonical_source = fs::canonicalize(source).map_err(snapshot_error)?;
     if !canonical_source.starts_with(source_root)
         || !active_directories.insert(canonical_source.clone())
     {
         return Err(AppError::TaskPreparationFailed);
     }
-    fs::create_dir_all(target).map_err(|_| AppError::TaskPreparationFailed)?;
-    for entry in fs::read_dir(&canonical_source).map_err(|_| AppError::TaskPreparationFailed)? {
-        let entry = entry.map_err(|_| AppError::TaskPreparationFailed)?;
+    fs::create_dir_all(target).map_err(snapshot_error)?;
+    for entry in fs::read_dir(&canonical_source).map_err(snapshot_error)? {
+        let entry = entry.map_err(snapshot_error)?;
         let source_path = entry.path();
         let destination = target.join(entry.file_name());
-        let file_type = entry
-            .file_type()
-            .map_err(|_| AppError::TaskPreparationFailed)?;
+        let file_type = entry.file_type().map_err(snapshot_error)?;
         if file_type.is_symlink() {
-            let linked = fs::canonicalize(&source_path)
-                .map_err(|_| AppError::UnsafeWorkspaceLink(source_path.clone()))?;
+            let linked = fs::canonicalize(&source_path).map_err(|error| {
+                AppError::UnsafeWorkspaceLink(source_path.clone()).with_source(error)
+            })?;
             if !linked.starts_with(source_root) {
                 return Err(AppError::UnsafeWorkspaceLink(source_path));
             }
             if linked.is_dir() {
                 copy_directory_entries(&linked, &destination, source_root, active_directories)?;
             } else if linked.is_file() {
-                fs::copy(linked, destination).map_err(|_| AppError::TaskPreparationFailed)?;
+                fs::copy(linked, destination).map_err(snapshot_error)?;
             } else {
                 return Err(AppError::TaskPreparationFailed);
             }
         } else if file_type.is_dir() {
             copy_directory_entries(&source_path, &destination, source_root, active_directories)?;
         } else if file_type.is_file() {
-            fs::copy(source_path, destination).map_err(|_| AppError::TaskPreparationFailed)?;
+            fs::copy(source_path, destination).map_err(snapshot_error)?;
         }
     }
     active_directories.remove(&canonical_source);
@@ -251,8 +256,8 @@ fn merge_skills(
     let skills_directory = baseline.join(".agents/skills");
     let mut effective = HashMap::new();
     if skills_directory.is_dir() {
-        for entry in fs::read_dir(&skills_directory).map_err(|_| AppError::TaskPreparationFailed)? {
-            let entry = entry.map_err(|_| AppError::TaskPreparationFailed)?;
+        for entry in fs::read_dir(&skills_directory).map_err(snapshot_error)? {
+            let entry = entry.map_err(snapshot_error)?;
             let folder_name = entry
                 .file_name()
                 .to_str()
@@ -316,13 +321,12 @@ fn skill_relative_path(
 
 /// Prevents copied Git metadata from retaining writable links to a source repository.
 fn sanitize_git_metadata(root: &Path) -> Result<(), AppError> {
-    for entry in fs::read_dir(root).map_err(|_| AppError::TaskPreparationFailed)? {
-        let entry = entry.map_err(|_| AppError::TaskPreparationFailed)?;
+    for entry in fs::read_dir(root).map_err(snapshot_error)? {
+        let entry = entry.map_err(snapshot_error)?;
         if entry.file_name() == ".git" {
-            let metadata =
-                fs::symlink_metadata(entry.path()).map_err(|_| AppError::TaskPreparationFailed)?;
+            let metadata = fs::symlink_metadata(entry.path()).map_err(snapshot_error)?;
             if metadata.is_file() {
-                fs::remove_file(entry.path()).map_err(|_| AppError::TaskPreparationFailed)?;
+                fs::remove_file(entry.path()).map_err(snapshot_error)?;
                 run_git(entry.path().parent(), &["init", "--quiet"])?;
             } else if metadata.is_dir() {
                 remove_git_remotes(root)?;
@@ -341,11 +345,11 @@ fn remove_git_remotes(repository: &Path) -> Result<(), AppError> {
         .arg(repository)
         .args(["remote"])
         .output()
-        .map_err(|_| AppError::TaskPreparationFailed)?;
+        .map_err(snapshot_error)?;
     if !output.status.success() {
         return Err(AppError::TaskPreparationFailed);
     }
-    let remotes = String::from_utf8(output.stdout).map_err(|_| AppError::TaskPreparationFailed)?;
+    let remotes = String::from_utf8(output.stdout).map_err(snapshot_error)?;
     for remote in remotes.lines().filter(|remote| !remote.is_empty()) {
         run_git(Some(repository), &["remote", "remove", remote])?;
     }
@@ -358,10 +362,7 @@ fn run_git(repository: Option<&Path>, arguments: &[&str]) -> Result<(), AppError
     if let Some(repository) = repository {
         command.args(["-C"]).arg(repository);
     }
-    let status = command
-        .args(arguments)
-        .status()
-        .map_err(|_| AppError::TaskPreparationFailed)?;
+    let status = command.args(arguments).status().map_err(snapshot_error)?;
     if status.success() {
         Ok(())
     } else {
@@ -379,7 +380,7 @@ fn prepare_claude_skills(workspace: &Path) -> Result<(), AppError> {
     let claude_skills = claude_directory.join("skills");
     match fs::symlink_metadata(&claude_skills) {
         Ok(metadata) if metadata.file_type().is_symlink() => {
-            if fs::read_link(&claude_skills).map_err(|_| AppError::TaskPreparationFailed)?
+            if fs::read_link(&claude_skills).map_err(snapshot_error)?
                 == Path::new("../.agents/skills")
             {
                 return Ok(());
@@ -389,17 +390,21 @@ fn prepare_claude_skills(workspace: &Path) -> Result<(), AppError> {
         Ok(metadata) if metadata.is_dir() => copy_missing_skills(&shared, &claude_skills),
         Ok(_) => Err(AppError::TaskPreparationFailed),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            fs::create_dir_all(&claude_directory).map_err(|_| AppError::TaskPreparationFailed)?;
-            create_claude_skill_link(&claude_skills)
+            fs::create_dir_all(&claude_directory).map_err(snapshot_error)?;
+            create_claude_skill_directory(&claude_skills).map_err(snapshot_error)?;
+            if !claude_skills.is_symlink() {
+                copy_missing_skills(&shared, &claude_skills)?;
+            }
+            Ok(())
         }
-        Err(_) => Err(AppError::TaskPreparationFailed),
+        Err(error) => Err(snapshot_error(error)),
     }
 }
 
 /// Copies only valid missing Skills into an existing real Claude Skill directory.
 fn copy_missing_skills(shared: &Path, claude_skills: &Path) -> Result<(), AppError> {
-    for entry in fs::read_dir(shared).map_err(|_| AppError::TaskPreparationFailed)? {
-        let entry = entry.map_err(|_| AppError::TaskPreparationFailed)?;
+    for entry in fs::read_dir(shared).map_err(snapshot_error)? {
+        let entry = entry.map_err(snapshot_error)?;
         if entry.path().is_dir() && entry.path().join("SKILL.md").is_file() {
             let destination = claude_skills.join(entry.file_name());
             if !destination.exists() {
@@ -408,19 +413,6 @@ fn copy_missing_skills(shared: &Path, claude_skills: &Path) -> Result<(), AppErr
         }
     }
     Ok(())
-}
-
-/// Creates the relative Claude compatibility link supported by local desktop targets.
-#[cfg(unix)]
-fn create_claude_skill_link(path: &Path) -> Result<(), AppError> {
-    std::os::unix::fs::symlink("../.agents/skills", path)
-        .map_err(|_| AppError::TaskPreparationFailed)
-}
-
-/// Falls back to a real directory on platforms without Unix directory links.
-#[cfg(not(unix))]
-fn create_claude_skill_link(path: &Path) -> Result<(), AppError> {
-    fs::create_dir_all(path).map_err(|_| AppError::TaskPreparationFailed)
 }
 
 /// Makes copied Execution files writable even when the Baseline is read-only.
@@ -436,25 +428,25 @@ fn make_tree_read_only(path: &Path) -> Result<(), AppError> {
 /// Updates child permissions before their parent so traversal remains possible.
 fn set_tree_read_only(path: &Path, read_only: bool) -> Result<(), AppError> {
     if path.is_dir() {
-        for entry in fs::read_dir(path).map_err(|_| AppError::TaskPreparationFailed)? {
-            let entry = entry.map_err(|_| AppError::TaskPreparationFailed)?;
-            let file_type = entry
-                .file_type()
-                .map_err(|_| AppError::TaskPreparationFailed)?;
+        for entry in fs::read_dir(path).map_err(snapshot_error)? {
+            let entry = entry.map_err(snapshot_error)?;
+            let file_type = entry.file_type().map_err(snapshot_error)?;
             if !file_type.is_symlink() {
                 set_tree_read_only(&entry.path(), read_only)?;
             }
         }
     }
-    let mut permissions = fs::metadata(path)
-        .map_err(|_| AppError::TaskPreparationFailed)?
-        .permissions();
-    permissions.set_readonly(read_only);
-    fs::set_permissions(path, permissions).map_err(|_| AppError::TaskPreparationFailed)
+    let mut permissions = fs::metadata(path).map_err(snapshot_error)?.permissions();
+    if read_only {
+        permissions.set_readonly(true);
+    } else {
+        set_writable(&mut permissions);
+    }
+    fs::set_permissions(path, permissions).map_err(snapshot_error)
 }
 
 /// Accepts identifiers safe to use as one local path segment.
-fn is_portable_segment(value: &str) -> bool {
+pub(super) fn is_portable_segment(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= 128
         && value
@@ -471,11 +463,24 @@ fn path_to_string(path: &Path) -> Result<String, AppError> {
 
 #[cfg(test)]
 mod tests {
-    use super::{make_tree_writable, SnapshotAgentInput, SnapshotService, SnapshotSkillInput};
-    use crate::domain::agent_kind::AgentKind;
+    use super::{SnapshotAgentInput, SnapshotService, SnapshotSkillInput, make_tree_writable};
+    use crate::models::domain::agent_kind::AgentKind;
     use std::sync::atomic::{AtomicU64, Ordering};
 
     static RESOURCE_SEQUENCE: AtomicU64 = AtomicU64::new(1);
+
+    #[cfg(unix)]
+    #[test]
+    fn unlocking_a_private_file_does_not_grant_group_or_world_access() {
+        use std::{fs, os::unix::fs::PermissionsExt};
+        let file = tempfile::NamedTempFile::new().unwrap();
+        fs::set_permissions(file.path(), fs::Permissions::from_mode(0o400)).unwrap();
+        make_tree_writable(file.path()).unwrap();
+        assert_eq!(
+            fs::metadata(file.path()).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+    }
 
     #[test]
     fn freezes_source_first_skills_into_independent_agent_workspaces() {
@@ -567,7 +572,7 @@ mod tests {
                 "baseline"
             );
             assert!(!codex.join(".claude/skills").exists());
-            assert!(claude.join(".claude/skills").exists());
+            assert!(claude.join(".claude/skills/extra/SKILL.md").is_file());
 
             make_tree_writable(&root.join("app-data"))
                 .expect("read-only Baseline should unlock for cleanup");
@@ -606,7 +611,7 @@ mod tests {
 
             assert_eq!(
                 result,
-                Err(crate::error::AppError::UnsafeWorkspaceLink(
+                Err(crate::errors::AppError::UnsafeWorkspaceLink(
                     source.canonicalize().unwrap().join("outside-link")
                 ))
             );

@@ -1,14 +1,14 @@
-use crate::domain::agent_kind::AgentKind;
-use crate::domain::task::{Task, TaskAgent, TaskDetail, TaskPermissions, TaskStatus};
-use crate::error::AppError;
+use crate::errors::AppError;
+use crate::models::domain::agent_kind::AgentKind;
+use crate::models::domain::task::{Task, TaskAgent, TaskDetail, TaskPermissions, TaskStatus};
+use crate::now_ms;
 use crate::repositories::skill::SkillRepository;
 use crate::repositories::task::TaskRepository;
 use crate::repositories::workspace::WorkspaceRepository;
 use crate::services::snapshot::{SnapshotAgentInput, SnapshotService, SnapshotSkillInput};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 static TASK_ID_SEQUENCE: AtomicU64 = AtomicU64::new(1);
 
@@ -34,10 +34,8 @@ pub(crate) struct CreateTaskInput {
     pub(crate) prompt: String,
     /// One through six ordered Agent choices.
     pub(crate) agents: Vec<CreateTaskAgentInput>,
-    /// Frozen file access identifier.
-    pub(crate) file_access: String,
-    /// Frozen command execution identifier.
-    pub(crate) command_execution: String,
+    /// File and command policies validated by the caller.
+    pub(crate) permissions: TaskPermissions,
     /// Managed Skill choices allowed only for a normal Task.
     pub(crate) skill_ids: Vec<String>,
 }
@@ -47,7 +45,7 @@ struct TaskSources {
     /// Optional external Workspace copied into the Baseline.
     workspace_source: Option<PathBuf>,
     /// Managed Skills included in the snapshot.
-    library_skills: Vec<crate::domain::skill::Skill>,
+    library_skills: Vec<crate::models::domain::skill::Skill>,
     /// Persisted provenance shared by the selected Skills.
     skill_origin: &'static str,
 }
@@ -92,19 +90,18 @@ impl TaskService {
         if input.agents.is_empty() || input.agents.len() > 6 {
             return Err(AppError::InvalidTask);
         }
-        if !matches!(input.file_access.as_str(), "read_only" | "allow_edits")
-            || !matches!(input.command_execution.as_str(), "deny" | "ask" | "allow")
-        {
-            return Err(AppError::InvalidTask);
+        let mut choices = input.agents;
+        for choice in &mut choices {
+            choice.model = validate_optional_text(choice.model.take(), 200)?;
+            choice.mode = validate_optional_text(choice.mode.take(), 200)?;
         }
         let sources = self
             .task_sources(input.workspace_id.as_deref(), &input.skill_ids)
             .await?;
-        let created_at_ms = current_time_ms()?;
+        let created_at_ms = now_ms()?;
         let sequence = TASK_ID_SEQUENCE.fetch_add(1, Ordering::Relaxed);
         let task_id = format!("task-{created_at_ms}-{sequence}");
-        let snapshot_agents = input
-            .agents
+        let snapshot_agents = choices
             .iter()
             .enumerate()
             .map(|(slot, agent)| SnapshotAgentInput {
@@ -131,38 +128,30 @@ impl TaskService {
                 &snapshot_agents,
             )
             .await?;
-        let execution_paths = prepared
-            .executions
+        // SnapshotService creates one workspace per choice in the original slot order.
+        let agents = choices
             .into_iter()
-            .map(|execution| (execution.task_agent_id, execution.relative_path))
-            .collect::<HashMap<_, _>>();
-        let mut agents = Vec::with_capacity(input.agents.len());
-        for (slot, (configuration, snapshot_agent)) in
-            input.agents.into_iter().zip(snapshot_agents).enumerate()
-        {
-            let execution_relative_path = execution_paths
-                .get(&snapshot_agent.id)
-                .cloned()
-                .ok_or(AppError::TaskPreparationFailed)?;
-            agents.push(TaskAgent {
-                id: snapshot_agent.id,
+            .zip(prepared.executions)
+            .enumerate()
+            .map(|(slot, (choice, execution))| TaskAgent {
+                id: execution.task_agent_id,
                 task_id: task_id.clone(),
-                slot_index: i64::try_from(slot).map_err(|_| AppError::InvalidTask)?,
-                agent_kind: configuration.agent_kind,
-                model_snapshot: validate_optional_text(configuration.model, 200)?,
-                mode_snapshot: validate_optional_text(configuration.mode, 200)?,
+                slot_index: slot as i64,
+                agent_kind: choice.agent_kind,
+                model_snapshot: choice.model,
+                mode_snapshot: choice.mode,
                 session_id: None,
-                execution_relative_path,
+                execution_relative_path: execution.relative_path,
                 status: TaskStatus::Preparing,
                 created_at_ms,
                 updated_at_ms: created_at_ms,
-            });
-        }
+            })
+            .collect();
         let detail = TaskDetail {
             prompt,
             baseline_relative_path: prepared.baseline_relative_path,
             task: Task {
-                kind: crate::domain::task::TaskKind::Work,
+                kind: crate::models::domain::task::TaskKind::Work,
                 id: task_id.clone(),
                 workspace_id: input.workspace_id,
                 title,
@@ -173,19 +162,16 @@ impl TaskService {
                 updated_at_ms: created_at_ms,
             },
             agents,
-            permissions: TaskPermissions {
-                file_access: input.file_access,
-                command_execution: input.command_execution,
-            },
+            permissions: input.permissions,
             skills: prepared.skills,
             results: Vec::new(),
             turns: Vec::new(),
         };
         match self.repository.create(detail).await {
             Ok(detail) => Ok(detail),
-            Err(_) => {
+            Err(error) => {
                 self.snapshot_service.remove_task_files(&task_id).await?;
-                Err(AppError::TaskDatabaseFailed)
+                Err(AppError::TaskDatabaseFailed.with_source(error))
             }
         }
     }
@@ -195,7 +181,7 @@ impl TaskService {
         self.repository
             .list(workspace_id)
             .await
-            .map_err(|_| AppError::TaskDatabaseFailed)
+            .map_err(|error| AppError::TaskDatabaseFailed.with_source(error))
     }
 
     /// Restores one Task including all locked conditions and collected results.
@@ -203,7 +189,7 @@ impl TaskService {
         self.repository
             .get(task_id)
             .await
-            .map_err(|_| AppError::TaskDatabaseFailed)?
+            .map_err(|error| AppError::TaskDatabaseFailed.with_source(error))?
             .ok_or(AppError::TaskNotFound)
     }
 
@@ -211,23 +197,19 @@ impl TaskService {
     pub(crate) async fn rename(&self, task_id: &str, title: String) -> Result<Task, AppError> {
         let title = validate_text(title, 120)?;
         self.repository
-            .rename(task_id, &title, current_time_ms()?)
+            .rename(task_id, &title, now_ms()?)
             .await
-            .map_err(|_| AppError::TaskDatabaseFailed)?
+            .map_err(|error| AppError::TaskDatabaseFailed.with_source(error))?
             .ok_or(AppError::TaskNotFound)
     }
 
     /// Pins or unpins a global Recent Task using a persisted ordering timestamp.
     pub(crate) async fn set_pin(&self, task_id: &str, is_pinned: bool) -> Result<Task, AppError> {
-        let pinned_at_ms = if is_pinned {
-            Some(current_time_ms()?)
-        } else {
-            None
-        };
+        let pinned_at_ms = if is_pinned { Some(now_ms()?) } else { None };
         self.repository
             .set_pin(task_id, pinned_at_ms)
             .await
-            .map_err(|_| AppError::TaskDatabaseFailed)?
+            .map_err(|error| AppError::TaskDatabaseFailed.with_source(error))?
             .ok_or(AppError::TaskNotFound)
     }
 
@@ -244,17 +226,15 @@ impl TaskService {
                 }
                 let workspace = self
                     .workspace_repository
-                    .list()
+                    .find(workspace_id)
                     .await
-                    .map_err(|_| AppError::TaskDatabaseFailed)?
-                    .into_iter()
-                    .find(|workspace| workspace.id == workspace_id)
+                    .map_err(|error| AppError::TaskDatabaseFailed.with_source(error))?
                     .ok_or(AppError::InvalidWorkspace)?;
                 let skills = self
                     .skill_repository
                     .list_for_workspace(workspace_id)
                     .await
-                    .map_err(|_| AppError::TaskDatabaseFailed)?;
+                    .map_err(|error| AppError::TaskDatabaseFailed.with_source(error))?;
                 Ok(TaskSources {
                     workspace_source: Some(workspace.source_path),
                     library_skills: skills,
@@ -270,7 +250,7 @@ impl TaskService {
                     .skill_repository
                     .list()
                     .await
-                    .map_err(|_| AppError::TaskDatabaseFailed)?
+                    .map_err(|error| AppError::TaskDatabaseFailed.with_source(error))?
                     .into_iter()
                     .filter(|skill| selected.contains(&skill.id))
                     .collect::<Vec<_>>();
@@ -304,24 +284,17 @@ fn validate_optional_text(
     value.map(|value| validate_text(value, maximum)).transpose()
 }
 
-/// Returns a positive Unix millisecond timestamp for Task identifiers and locking.
-fn current_time_ms() -> Result<i64, AppError> {
-    let milliseconds = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_err(|_| AppError::TaskPreparationFailed)?
-        .as_millis();
-    i64::try_from(milliseconds).map_err(|_| AppError::TaskPreparationFailed)
-}
-
 #[cfg(test)]
 mod tests {
     use super::{CreateTaskAgentInput, CreateTaskInput, TaskService};
     use crate::db::connection::connect_sqlite;
     use crate::db::migration::Migrator;
-    use crate::domain::agent_kind::AgentKind;
-    use crate::domain::skill::{NewSkill, SkillSourceType};
-    use crate::domain::task::{TaskDetail, TaskStatus};
-    use crate::domain::workspace::{NewWorkspace, WorkspaceSourceKind};
+    use crate::models::domain::agent_kind::AgentKind;
+    use crate::models::domain::skill::{NewSkill, SkillSourceType};
+    use crate::models::domain::task::{
+        CommandExecution, FileAccess, TaskDetail, TaskPermissions, TaskStatus,
+    };
+    use crate::models::domain::workspace::{NewWorkspace, WorkspaceSourceKind};
     use crate::repositories::skill::SkillRepository;
     use crate::repositories::task::TaskRepository;
     use crate::repositories::workspace::WorkspaceRepository;
@@ -331,6 +304,47 @@ mod tests {
     use std::sync::atomic::{AtomicU64, Ordering};
 
     static RESOURCE_SEQUENCE: AtomicU64 = AtomicU64::new(1);
+
+    #[test]
+    fn rejects_invalid_agent_choices_before_creating_a_snapshot() {
+        crate::RUNTIME.block_on(async {
+            let root = tempfile::tempdir().unwrap();
+            let data = root.path().to_path_buf();
+            let db = connect_sqlite("sqlite::memory:").await.unwrap();
+            Migrator::up(&db, None).await.unwrap();
+            let service = TaskService::new(
+                TaskRepository::new(db.clone()),
+                WorkspaceRepository::new(db.clone()),
+                SkillRepository::new(db.clone()),
+                SnapshotService::new(data.clone()),
+                data.clone(),
+            );
+            for (model, mode) in [(Some("x".repeat(201)), None), (None, Some(" ".into()))] {
+                let input = CreateTaskInput {
+                    workspace_id: None,
+                    title: "Test".into(),
+                    prompt: "Test".into(),
+                    agents: vec![CreateTaskAgentInput {
+                        agent_kind: AgentKind::Codex,
+                        model,
+                        mode,
+                    }],
+                    permissions: TaskPermissions {
+                        file_access: FileAccess::ReadOnly,
+                        command_execution: CommandExecution::Deny,
+                    },
+                    skill_ids: Vec::new(),
+                };
+                assert_eq!(
+                    service.create(input).await,
+                    Err(crate::errors::AppError::InvalidTask)
+                );
+                assert!(!data.join("task-runs").exists());
+            }
+            assert!(service.list(None).await.unwrap().is_empty());
+            db.close().await.unwrap();
+        });
+    }
 
     #[test]
     fn creates_locked_tasks_from_fresh_workspace_snapshots() {
@@ -413,8 +427,10 @@ mod tests {
                         mode: Some("high".to_string()),
                     },
                 ],
-                file_access: "allow_edits".to_string(),
-                command_execution: "ask".to_string(),
+                permissions: TaskPermissions {
+                    file_access: FileAccess::AllowEdits,
+                    command_execution: CommandExecution::Ask,
+                },
                 skill_ids: Vec::new(),
             };
 
@@ -454,9 +470,11 @@ mod tests {
                 std::fs::read_to_string(source.join("input.txt")).unwrap(),
                 "task-b"
             );
-            assert!(task_a_baseline
-                .join(".agents/skills/map/SKILL.md")
-                .is_file());
+            assert!(
+                task_a_baseline
+                    .join(".agents/skills/map/SKILL.md")
+                    .is_file()
+            );
             assert_eq!(service.get(&task_a.task.id).await.unwrap(), task_a);
 
             snapshot_service
@@ -527,8 +545,10 @@ mod tests {
                     model: Some("codex-model".to_string()),
                     mode: None,
                 }],
-                file_access: "allow_edits".to_string(),
-                command_execution: "ask".to_string(),
+                permissions: TaskPermissions {
+                    file_access: FileAccess::AllowEdits,
+                    command_execution: CommandExecution::Ask,
+                },
                 skill_ids: vec!["skill-normal".to_string()],
             };
 
