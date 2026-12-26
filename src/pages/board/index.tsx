@@ -19,7 +19,7 @@ import { Shell } from "theoria-native";
 import { Caption, Field, Header } from "~/components/ui/controls";
 import { notify } from "~/stores/desktop";
 import { report } from "~/utils/error";
-import { tr } from "~/utils/i18n";
+import { t } from "nsh/i18n";
 import { Modal } from "~/components/ui/modal";
 import { AGENTS } from "~/constants/agents";
 import type { Activity, Status, BoardEvent } from "~/types/board";
@@ -124,18 +124,18 @@ const Board = () => {
 		if (!reduceMotion()) LayoutAnimation.easeInEaseOut();
 		order.set(updated);
 		Storage.setItem(ORDER_KEY, updated.join(",")).catch(() => {
-			notify(tr("Could not save the board layout.", "无法保存看板布局。"));
+			notify(t("board.saveFailed"));
 		});
 	};
 
 	return (
 		<View class="flex-1">
 			<Header
-				title={tr("Agent run board", "Agent 运行看板")}
+				title={t("board.title")}
 				trailing={
 					<Button
 						class="rounded-md p-1 hover:bg-muted focus-visible:bg-sidebar-accent"
-						accessibilityLabel={tr("Search tasks", "搜索任务")}
+						accessibilityLabel={t("board.search")}
 						onPress={() => searching.set(true)}
 					>
 						<Icon icon={Search} size={16} />
@@ -185,19 +185,14 @@ const Board = () => {
 						</Each>
 					}
 				>
-					<Caption
-						text={tr("Activity monitor unavailable.", "无法读取 Agent 活动。")}
-					/>
+					<Caption text={t("board.unavailable")} />
 				</If>
 			</Scroll>
 			<If when={searching()}>
-				<Modal
-					title={tr("Search tasks", "搜索任务")}
-					close={() => searching.set(false)}
-				>
+				<Modal title={t("board.search")} close={() => searching.set(false)}>
 					<Field
 						testID="board-query"
-						placeholder={tr("Search tasks or agents", "搜索任务或 Agent")}
+						placeholder={t("board.searchPlaceholder")}
 						value={query()}
 						onChange={query.set}
 					/>
@@ -218,9 +213,7 @@ const Board = () => {
 					</View>
 					<If
 						when={results().length}
-						else={
-							<Caption text={tr("No matching tasks", "没有找到匹配的任务")} />
-						}
+						else={<Caption text={t("board.noMatches")} />}
 					>
 						<List
 							each={results()}
@@ -235,7 +228,7 @@ const Board = () => {
 								>
 									<Icon icon={AGENTS[item().agent].icon} size={16} />
 									<Text class="flex-1 truncate text-sm">
-										{item().title ?? tr("Untitled task", "未命名任务")}
+										{item().title ?? t("activity.untitled")}
 									</Text>
 									<Caption
 										text={

@@ -6,9 +6,10 @@ import {
 	Text,
 	View,
 } from "nsh";
+import { Progress } from "nsh/base";
 import { Icon } from "nsh-icon";
 import { Clock, GripVertical } from "nsh-icon-lucide";
-import { tr } from "~/utils/i18n";
+import { t } from "nsh/i18n";
 import { AGENTS } from "~/constants/agents";
 import type { Activity, Status } from "~/types/board";
 
@@ -33,23 +34,23 @@ const STATUSES: Status[] = ["Running", "Waiting", "Finished", "Failed"];
 
 const LANES = {
 	Running: {
-		title: () => tr("Running", "运行中"),
-		detail: () => tr("In progress", "正在执行"),
+		title: () => t("activity.running"),
+		detail: () => t("activity.inProgress"),
 		dot: "bg-info",
 	},
 	Waiting: {
-		title: () => tr("Awaiting user", "等待用户"),
-		detail: () => tr("Needs an answer to continue", "需要回答后继续"),
+		title: () => t("activity.waiting"),
+		detail: () => t("activity.needsAnswer"),
 		dot: "bg-warning",
 	},
 	Finished: {
-		title: () => tr("Finish", "已完成"),
-		detail: () => tr("Successful", "已完成"),
+		title: () => t("activity.finished"),
+		detail: () => t("activity.successful"),
 		dot: "bg-success",
 	},
 	Failed: {
-		title: () => tr("Error", "异常"),
-		detail: () => tr("Needs attention", "需要处理"),
+		title: () => t("activity.error"),
+		detail: () => t("activity.needsAttention"),
 		dot: "bg-destructive",
 	},
 };
@@ -83,28 +84,28 @@ const ActivityCard = (props: {
 					</Text>
 				</View>
 				<Text class="line-clamp-2 text-sm font-medium">
-					{props.item.title ?? tr("Untitled task", "未命名任务")}
+					{props.item.title ?? t("activity.untitled")}
 				</Text>
 				<If when={usage() !== null}>
 					<View class="gap-1">
 						<View class="flex-row justify-between">
 							<Text class="text-xs text-muted-foreground">
-								{tr("Context usage", "上下文占用")}
+								{t("activity.usage")}
 							</Text>
 							<Text class="text-xs text-muted-foreground">
 								{Math.round(usage() ?? 0)}%
 							</Text>
 						</View>
-						<View class="h-1 rounded-full bg-border">
-							<View
-								class="h-full rounded-full"
-								classList={{
-									"bg-warning": (usage() ?? 0) >= 80,
-									"bg-info": (usage() ?? 0) < 80,
-								}}
-								style={{ width: `${usage() ?? 0}%` }}
-							/>
-						</View>
+						<Progress
+							accessibilityLabel={t("activity.usage")}
+							value={usage() ?? 0}
+							trackClass="h-1 rounded-full bg-border"
+							indicatorClass={
+								(usage() ?? 0) >= 80
+									? "h-full rounded-full bg-warning"
+									: "h-full rounded-full bg-info"
+							}
+						/>
 					</View>
 				</If>
 				<View class="flex-1" />
@@ -145,7 +146,7 @@ const Lane = (props: LaneProps) => {
 			<View class="flex-row items-center gap-2 px-2 py-[10px]">
 				<View
 					focusable
-					accessibilityLabel={tr("Drag", "拖动") + " " + title()}
+					accessibilityLabel={t("activity.drag", { name: title() })}
 					class="rounded-md p-1 text-accent-foreground hover:bg-sidebar-accent focus-visible:bg-sidebar-accent"
 					pan={{ x, y }}
 					onPanEnd={({ cancelled, translation }) => {
@@ -180,7 +181,7 @@ const Lane = (props: LaneProps) => {
 			</View>
 			<If when={props.items.length === 0}>
 				<Text class="py-10 text-center text-xs text-muted-foreground">
-					{tr("No tasks in this status", "此状态下暂无任务")}
+					{t("activity.empty")}
 				</Text>
 			</If>
 			<List
