@@ -1,7 +1,8 @@
 import { expect, open, test } from "nsh/test";
 
 test("sidebar toggling preserves the composer and navigation returns to personal tasks", async () => {
-	const app = await open("../test-app.tsx", {
+	const app = await open("../App.tsx", {
+		host: { params: { temporary: true } },
 		platform: "macos",
 		width: 1120,
 		height: 720,
@@ -19,7 +20,8 @@ test("sidebar toggling preserves the composer and navigation returns to personal
 });
 
 test("creating and removing a managed workspace requires the correct confirmation", async () => {
-	const app = await open("../test-app.tsx", {
+	const app = await open("../App.tsx", {
+		host: { params: { temporary: true } },
 		platform: "macos",
 		width: 1120,
 		height: 720,
@@ -44,7 +46,8 @@ test("creating and removing a managed workspace requires the correct confirmatio
 });
 
 test("run board supports search, filtering, and returning to the editor", async () => {
-	const app = await open("../test-app.tsx", {
+	const app = await open("../App.tsx", {
+		host: { params: { temporary: true } },
 		platform: "macos",
 		width: 1440,
 		height: 900,
