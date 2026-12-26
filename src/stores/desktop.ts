@@ -1,3 +1,4 @@
+import { queryClient } from "~/queries/client";
 import { type Accessor, batch, context, signal } from "nsh";
 import type { Page, Workspace } from "../types/navigation";
 
@@ -25,7 +26,10 @@ const go = (next: Page) =>
 /**
  * Invalidate registered lists after a successful mutation.
  */
-const refresh = () => revision.update((n) => n + 1);
+const refresh = () => {
+	revision.update((n) => n + 1);
+	return queryClient.invalidateQueries();
+};
 
 /**
  * Refresh the sidebar before displaying a newly created run.

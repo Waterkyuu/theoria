@@ -18,9 +18,10 @@ src/
 │   └── ui/               # Shared native controls
 ├── types/                # Shared type declarations
 ├── constants/            # Shared static data
+├── queries/              # Query Core keys, native reads and cache policies
 ├── stores/               # State shared across screens
 ├── utils/                # Shared helpers
-└── hooks/                # Reactive logic, native requests and lifecycle cleanup
+└── hooks/                # Reactive logic and subscription cleanup
 ```
 
 Keep types used by only one file beside their owner.
@@ -62,8 +63,8 @@ typeof xxx === "string" || typeof xxx === "function";
 
 ### TypeScript
 
-Keep the NSH entry file named `App.tsx`. Use lowercase kebab-case for all other
-TypeScript and TSX filenames, including tests. For example, use `work-results.tsx`, `benchmark-types.ts` and
+Keep the NSH entry and its test named `App.tsx` and `App.test.tsx`. Use lowercase
+kebab-case for all other TypeScript and TSX filenames, including tests. For example, use `work-results.tsx`, `benchmark-types.ts` and
 `work-results.test.tsx`. Keep component identifiers in PascalCase.
 
 1. Do not use `any` to bypass type checking. If absolutely necessary, use `unknown` and add a comment marking the risk.
