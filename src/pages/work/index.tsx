@@ -8,7 +8,7 @@ import { Work } from "theoria-native";
 import { go, refresh, Workspaces, workspace } from "~/stores/desktop";
 import { Header } from "~/components/ui/controls";
 import { report } from "~/utils/error";
-import { tr } from "~/utils/i18n";
+import { t } from "nsh/i18n";
 import { AgentList, Environment, Send } from "~/components/work-controls";
 import { useAgentMenu } from "~/hooks/use-agent-menu";
 import { AGENTS } from "~/constants/agents";
@@ -83,7 +83,7 @@ const Compose = () => {
 	return (
 		<View class="flex-1 bg-background">
 			<If when={name()}>
-				<Header title={name() + " / " + tr("New task", "新任务")} />
+				<Header title={name() + " / " + t("compose.newTask")} />
 			</If>
 			<Button class="flex-1" onPress={() => menu.set(null)} />
 			<View class="px-6 pb-6">
@@ -98,8 +98,8 @@ const Compose = () => {
 								else={
 									<Text class="p-2 text-xs text-muted-foreground">
 										{skills().isPending
-											? tr("Loading…", "加载中…")
-											: tr("No skills are available", "暂无可用技能")}
+											? t("common.loading")
+											: t("compose.noSkills")}
 									</Text>
 								}
 							>
@@ -151,22 +151,22 @@ const Compose = () => {
 					<If when={menu() === "permissions"}>
 						<View class="mr-10 w-64 self-end gap-1 rounded-lg border border-border bg-background p-2 shadow-lg">
 							<Permission
-								title={tr("File access", "文件访问")}
+								title={t("compose.fileAccess")}
 								selected={files()}
 								choose={(v) => files.set(v)}
 								values={[
-									["read_only", tr("Read-only files", "只读文件")],
-									["allow_edits", tr("Allow file edits", "允许编辑文件")],
+									["read_only", t("compose.readOnly")],
+									["allow_edits", t("evaluation.allowEdits")],
 								]}
 							/>
 							<Permission
-								title={tr("Command execution", "命令执行")}
+								title={t("compose.execution")}
 								selected={commands()}
 								choose={(v) => commands.set(v)}
 								values={[
-									["deny", tr("Deny commands", "禁止执行命令")],
-									["ask", tr("Ask before commands", "执行前询问")],
-									["allow", tr("Allow commands", "允许执行命令")],
+									["deny", t("compose.deny")],
+									["ask", t("compose.ask")],
+									["allow", t("compose.allow")],
 								]}
 							/>
 						</View>
@@ -187,18 +187,15 @@ const Compose = () => {
 								prompt.set(value);
 								menu.set(value.trimEnd().endsWith("/") ? "agents" : null);
 							}}
-							placeholder={tr(
-								"Describe a task, type / to select a running Agent",
-								"描述任务，输入 / 选择已启动的 Agent",
-							)}
+							placeholder={t("compose.placeholder")}
 						/>
 						<View class="flex-row items-center gap-1 border-t border-border p-2">
 							<Button
 								testID="task-agents"
 								class="h-8 flex-row items-center gap-1 rounded-md px-2 hover:bg-muted"
-								accessibilityLabel={
-									selected().length + " " + tr("Agents selected", "个 Agent")
-								}
+								accessibilityLabel={t("compose.selected", {
+									count: selected().length,
+								})}
 								onPress={() => menu.set(menu() === "agents" ? null : "agents")}
 							>
 								<Each of={selected()}>
@@ -220,7 +217,7 @@ const Compose = () => {
 							<Button
 								testID="task-skills"
 								class="h-8 flex-row items-center gap-1 rounded-md px-2 hover:bg-muted"
-								accessibilityLabel={count() + " " + tr("skills", "个技能")}
+								accessibilityLabel={t("compose.skills", { count: count() })}
 								onPress={() => menu.set(menu() === "skills" ? null : "skills")}
 							>
 								<Icon icon={Puzzle} size={16} class="text-muted-foreground" />
@@ -247,8 +244,8 @@ const Compose = () => {
 									/>
 									<Text class="text-xs text-muted-foreground">
 										{files() === "allow_edits"
-											? tr("Workspace write access", "可写入工作区")
-											: tr("Read-only files", "只读文件")}
+											? t("compose.writeAccess")
+											: t("compose.readOnly")}
 									</Text>
 									<Icon
 										icon={ChevronDown}
@@ -258,7 +255,7 @@ const Compose = () => {
 								</Button>
 							</If>
 							<Send
-								label={tr("Send task", "发送任务")}
+								label={t("compose.send")}
 								disabled={disabled()}
 								send={send}
 							/>
@@ -266,10 +263,7 @@ const Compose = () => {
 					</View>
 					<View class="flex-row justify-between px-2">
 						<Text class="text-[11px] leading-4 text-accent-foreground">
-							{tr(
-								"Enter to send, Shift + Enter for a new line",
-								"Enter 发送，Shift + Enter 换行",
-							)}
+							{t("compose.keyboardHint")}
 						</Text>
 						<If when={name()}>
 							<Text class="text-[11px] text-muted-foreground">{name()}</Text>

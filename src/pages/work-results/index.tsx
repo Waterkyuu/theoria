@@ -5,7 +5,7 @@ import { Button, ResizablePanel, ResizablePanelGroup } from "nsh/base";
 import { Icon } from "nsh-icon";
 import { Columns3 } from "nsh-icon-lucide";
 import { Header } from "~/components/ui/controls";
-import { tr } from "~/utils/i18n";
+import { t } from "nsh/i18n";
 import { Environment } from "~/components/work-controls";
 import { useAgentMenu } from "~/hooks/use-agent-menu";
 import { type Agent } from "~/types/work";
@@ -63,26 +63,21 @@ const WorkDetail = (props: DetailProps) => {
 	return (
 		<View class="flex-1 bg-background">
 			<Header
-				title={detail().data?.title ?? tr("Restoring task", "正在恢复任务")}
+				title={detail().data?.title ?? t("comparison.restoring")}
 				trailing={
 					<Button
 						class="h-7 flex-row items-center gap-1 rounded-md border border-border px-2 hover:bg-muted"
 						onPress={() => (summary() ? close() : summary.set(true))}
 					>
 						<Icon icon={Columns3} size={16} class="text-foreground" />
-						<Text class="text-xs text-foreground">
-							{tr("View result summary", "查看结果汇总")}
-						</Text>
+						<Text class="text-xs text-foreground">{t("comparison.show")}</Text>
 					</Button>
 				}
 			/>
 			<ResizablePanelGroup
 				axis="horizontal"
 				handleClass="bg-border"
-				handleAccessibilityLabel={tr(
-					"Resize result summary",
-					"调整结果汇总宽度",
-				)}
+				handleAccessibilityLabel={t("comparison.resize")}
 			>
 				<ResizablePanel visible={!expanded()} minSize={260}>
 					<Scroll class="flex-1">

@@ -6,7 +6,7 @@ import { Work } from "theoria-native";
 import { Caption } from "~/components/ui/controls";
 import { refresh } from "~/stores/desktop";
 import { report } from "~/utils/error";
-import { tr } from "~/utils/i18n";
+import { t } from "nsh/i18n";
 import { Send } from "~/components/work-controls";
 import { AGENTS } from "~/constants/agents";
 import { type Agent, type Task } from "~/types/work";
@@ -29,7 +29,7 @@ const FollowUp = (
 	const target = signal<Agent | null>(null);
 	const sending = signal(false);
 	const disabled = computed(() => sending() || !draft().trim());
-	const all = () => tr("All Agents", "全部 Agent");
+	const all = () => t("followUp.all");
 	/**
 	 * Null is the deliberate broadcast option in the recipient menu.
 	 *
@@ -117,7 +117,7 @@ const FollowUp = (
 											{AGENTS[agent().kind].name}
 										</Text>
 										<Caption
-											text={agent().model ?? tr("Unknown model", "未知模型")}
+											text={agent().model ?? t("followUp.unknownModel")}
 										/>
 									</Button>
 								)}
@@ -133,16 +133,9 @@ const FollowUp = (
 						submitBehavior="submit"
 						onChange={({ value }) => draft.set(value)}
 						onSubmit={send}
-						placeholder={tr(
-							"Send another message to the existing Agents…",
-							"继续向现有 Agent 发送消息…",
-						)}
+						placeholder={t("followUp.placeholder")}
 					/>
-					<Send
-						label={tr("Send follow-up", "发送继续任务")}
-						disabled={disabled()}
-						send={send}
-					/>
+					<Send label={t("followUp.send")} disabled={disabled()} send={send} />
 				</View>
 			</View>
 		</View>

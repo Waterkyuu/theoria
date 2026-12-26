@@ -13,7 +13,7 @@ test("the task composer keeps the draft when switching agent and permission menu
 	await app.waitFor("text:Running Agents");
 	await app.press("id:task-permissions");
 	await app.waitFor("text:Running Agents", { state: "gone" });
-	await app.press("text:Read-only files");
+	await app.press("role:radio[Read-only files]");
 	await app.press("id:task-permissions");
 	await app.waitFor("text:Read-only files");
 	expect(app.value("id:task-prompt")).toBe("Check the output /");

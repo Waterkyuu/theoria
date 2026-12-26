@@ -12,7 +12,7 @@ import { Work } from "theoria-native";
 import { Caption } from "~/components/ui/controls";
 import { refresh } from "~/stores/desktop";
 import { report } from "~/utils/error";
-import { tr } from "~/utils/i18n";
+import { t } from "nsh/i18n";
 import { AGENTS } from "~/constants/agents";
 import { type Agent, type Status, type Task } from "~/types/work";
 
@@ -39,33 +39,21 @@ type SummaryProps = Pick<Task, "agents"> & {
 const lifecycle = (status: Status) =>
 	({
 		preparing: [
-			tr("Preparing", "准备中"),
-			tr("Preparing the isolated run directory", "正在准备隔离运行目录"),
+			t("transcript.preparing"),
+			t("transcript.preparingFolder"),
 			"bg-muted-foreground",
 		],
 		running: [
-			tr("Running", "运行中"),
-			tr("Generating response…", "正在生成回答…"),
+			t("activity.running"),
+			t("transcript.generating"),
 			"bg-secondary-foreground",
 		],
-		waiting: [
-			tr("Awaiting user", "等待用户"),
-			tr("Waiting for approval", "正在等待批准"),
-			"bg-warning",
-		],
-		completed: [
-			tr("Completed", "已完成"),
-			tr("Execution record saved", "执行记录已保存"),
-			"bg-success",
-		],
-		failed: [
-			tr("Failed", "失败"),
-			tr("Execution failed · inspect logs", "执行失败，请检查日志"),
-			"bg-destructive",
-		],
+		waiting: [t("activity.waiting"), t("transcript.waiting"), "bg-warning"],
+		completed: [t("transcript.completed"), t("transcript.saved"), "bg-success"],
+		failed: [t("results.failed"), t("transcript.failed"), "bg-destructive"],
 		stopped: [
-			tr("Stopped", "已停止"),
-			tr("Execution stopped · inspect logs", "执行已停止，请检查日志"),
+			t("transcript.stopped"),
+			t("transcript.stoppedHint"),
 			"bg-muted-foreground",
 		],
 	})[status];
@@ -77,7 +65,7 @@ const lifecycle = (status: Status) =>
  * seconds(1250)
  */
 const seconds = (ms?: number | null) =>
-	ms == null ? null : (ms / 1000).toFixed(2) + " s";
+	ms == null ? null : t("units.seconds", { count: (ms / 1000).toFixed(2) });
 
 /**
  * Render one independent agent session, including persisted follow-up turns.
@@ -127,7 +115,7 @@ const Transcript = (props: TranscriptProps) => {
 							<View class="gap-3">
 								<View class="gap-1 rounded-lg bg-muted p-3">
 									<Text class="text-[11px] text-muted-foreground">
-										{tr("YOU", "你")}
+										{t("transcript.you")}
 									</Text>
 									<Text class="text-sm text-foreground">{turn().prompt}</Text>
 								</View>
@@ -138,13 +126,15 @@ const Transcript = (props: TranscriptProps) => {
 												{tool().name}
 											</Text>
 											<Text class="text-xs text-muted-foreground">
-												{tool().status + " · " + tool().durationMs + " ms"}
+												{tool().status +
+													" · " +
+													t("units.milliseconds", { count: tool().durationMs })}
 											</Text>
 										</View>
 									)}
 								</Each>
 								<Text class="text-[11px] text-muted-foreground">
-									{tr("RESPONSE", "回答")}
+									{t("transcript.response")}
 								</Text>
 								<TextView
 									selectable
@@ -174,7 +164,7 @@ const Transcript = (props: TranscriptProps) => {
 						class="rounded-md p-2 hover:bg-background active:opacity-70"
 						onPress={stop}
 						disabled={stopping()}
-						accessibilityLabel={tr("Stop", "停止") + " " + product().name}
+						accessibilityLabel={t("transcript.stop") + " " + product().name}
 					>
 						<Icon icon={Square} size={16} class="text-foreground" />
 					</Button>
@@ -193,34 +183,30 @@ const Transcript = (props: TranscriptProps) => {
 const Summary = (props: SummaryProps) => {
 	const tokens = signal(false);
 	const tools = signal(false);
-	const tokenTitle = () => tr("Total tokens", "总 token");
-	const toolTitle = () => tr("Tool calls", "工具调用");
+	const tokenTitle = () => t("comparison.totalTokens");
+	const toolTitle = () => t("comparison.tools");
 	const rows = computed(() => {
 		const row = (
 			title: string,
 			value: (a: Agent) => number | string | null | undefined,
 		) => [
 			title,
-			...props.agents.map((a) =>
-				String(value(a) ?? tr("Unavailable", "不可用")),
-			),
+			...props.agents.map((a) => String(value(a) ?? t("agents.unavailable"))),
 		];
 		const data = [
-			row(tr("Status", "状态"), (a) => lifecycle(a.status)[0]),
-			row(tr("Total duration", "总耗时"), (a) =>
-				seconds(a.metrics?.totalDurationMs),
-			),
-			row(tr("First token", "首 token"), (a) =>
+			row(t("comparison.status"), (a) => lifecycle(a.status)[0]),
+			row(t("comparison.duration"), (a) => seconds(a.metrics?.totalDurationMs)),
+			row(t("comparison.firstToken"), (a) =>
 				seconds(a.metrics?.timeToFirstTokenMs),
 			),
 			row(tokenTitle(), (a) => a.metrics?.tokenUsage?.totalTokens),
 		];
 		if (tokens()) {
 			data.push(
-				row(tr("Input", "输入"), (a) => a.metrics?.tokenUsage?.inputTokens),
-				row(tr("Output", "输出"), (a) => a.metrics?.tokenUsage?.outputTokens),
+				row(t("comparison.input"), (a) => a.metrics?.tokenUsage?.inputTokens),
+				row(t("comparison.output"), (a) => a.metrics?.tokenUsage?.outputTokens),
 				row(
-					tr("Cached", "缓存"),
+					t("comparison.cached"),
 					(a) => a.metrics?.tokenUsage?.cachedInputTokens,
 				),
 			);
@@ -233,7 +219,7 @@ const Summary = (props: SummaryProps) => {
 			);
 			for (let i = 0; i < count; i++) {
 				data.push(
-					row(tr("Call", "调用") + " " + (i + 1), (a) => {
+					row(t("comparison.call", { number: i + 1 }), (a) => {
 						const tool = a.metrics?.toolCalls?.[i];
 						return (
 							tool &&
@@ -244,16 +230,16 @@ const Summary = (props: SummaryProps) => {
 			}
 		}
 		data.push(
-			row(tr("File changes", "文件变化"), (a) => {
+			row(t("comparison.changes"), (a) => {
 				const files = a.metrics?.files;
 				return (
 					files &&
 					[
-						tr("Added", "新增"),
+						t("comparison.added"),
 						files.added,
-						tr("Modified", "修改"),
+						t("comparison.modified"),
 						files.modified,
-						tr("Deleted", "删除"),
+						t("comparison.deleted"),
 						files.deleted,
 					].join(" ")
 				);
@@ -284,16 +270,16 @@ const Summary = (props: SummaryProps) => {
 			<View class="flex-row items-center gap-2 border-b border-border p-4">
 				<View class="flex-1 gap-1">
 					<Text class="text-sm font-semibold text-foreground">
-						{tr("Result summary", "结果汇总")}
+						{t("comparison.title")}
 					</Text>
-					<Caption text={tr("Read-only Task comparison", "只读 Task 级对比")} />
+					<Caption text={t("comparison.readOnly")} />
 				</View>
 				<If when={windowSize().width >= 768}>
 					<Button
 						class="rounded-md p-2 hover:bg-muted"
 						onPress={props.resize}
 						accessibilityLabel={
-							props.expanded ? tr("Restore", "还原") : tr("Expand", "展开")
+							props.expanded ? t("comparison.restore") : t("comparison.expand")
 						}
 					>
 						<Icon
@@ -304,7 +290,7 @@ const Summary = (props: SummaryProps) => {
 					</Button>
 				</If>
 				<Button class="rounded-md p-2 hover:bg-muted" onPress={props.close}>
-					<Text class="text-sm text-foreground">{tr("Close", "关闭")}</Text>
+					<Text class="text-sm text-foreground">{t("common.close")}</Text>
 				</Button>
 			</View>
 			<DataTable
@@ -312,7 +298,7 @@ const Summary = (props: SummaryProps) => {
 				fontSize={12}
 				headerHeight={40}
 				rowHeight={44}
-				accessibilityLabel={tr("Result summary", "结果汇总")}
+				accessibilityLabel={t("comparison.title")}
 				classes={{
 					header: "bg-muted",
 					headerCell: "px-3 text-xs text-foreground",
@@ -323,7 +309,7 @@ const Summary = (props: SummaryProps) => {
 				columns={[
 					{
 						key: "metric",
-						title: tr("Metric", "指标"),
+						title: t("comparison.metric"),
 						fixed: true,
 						width: 140,
 						renderCell: (cell) => metric(cell.text),
