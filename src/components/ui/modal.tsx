@@ -3,7 +3,7 @@ import { Button, Dialog } from "nsh/base";
 import { Icon } from "nsh-icon";
 import { X } from "nsh-icon-lucide";
 import { Caption } from "./controls";
-import { tr } from "~/utils/i18n";
+import { t } from "nsh/i18n";
 
 type ModalProps = {
 	/** Accessible title of the form. */
@@ -44,7 +44,7 @@ const Modal = (props: ModalProps) => (
 			</Text>
 			<Button
 				disabled={props.busy}
-				accessibilityLabel={tr("Close", "关闭")}
+				accessibilityLabel={t("common.close")}
 				onPress={props.close}
 				class="rounded-md p-1 text-muted-foreground hover:bg-muted focus-visible:bg-sidebar-accent"
 			>

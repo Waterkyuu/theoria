@@ -7,7 +7,7 @@ import { Shell } from "theoria-native";
 import { Action, Field } from "./ui/controls";
 import { page, refresh, workspace } from "~/stores/desktop";
 import { report } from "~/utils/error";
-import { tr } from "~/utils/i18n";
+import { t } from "nsh/i18n";
 import { Modal, type ModalProps } from "./ui/modal";
 
 type Edit =
@@ -42,58 +42,40 @@ type WorkspaceDialogProps = Pick<ModalProps, "close"> & {
 const dialogCopy = (edit: Edit) => {
 	if (edit.type === "create") {
 		return {
-			title: tr("New workspace", "新建工作区"),
-			description: tr(
-				"Choose a Workspace source and set its name",
-				"选择工作区来源并设置名称",
-			),
-			label: tr("Create", "创建"),
-			field: tr("Workspace name", "工作区名称"),
+			title: t("workspace.new"),
+			description: t("workspace.description"),
+			label: t("workspace.create"),
+			field: t("workspace.name"),
 		};
 	}
 	if (edit.type === "rename") {
 		return {
 			title:
 				edit.kind === "task"
-					? tr("Rename Task", "重命名任务")
-					: tr("Rename Workspace", "重命名工作区"),
-			description: tr("Set a new name for “{}”.", "为“{}”设置新名称").replace(
-				"{}",
-				edit.name,
-			),
-			label: tr("Save", "保存"),
+					? t("workspace.renameTask")
+					: t("workspace.rename"),
+			description: t("workspace.renameDescription", { name: edit.name }),
+			label: t("workspace.save"),
 			field:
-				edit.kind === "task"
-					? tr("Task name", "任务名称")
-					: tr("Workspace name", "工作区名称"),
+				edit.kind === "task" ? t("workspace.taskName") : t("workspace.name"),
 		};
 	}
 	if (edit.kind === "task") {
 		return {
-			title: tr("Delete Task?", "删除任务？"),
-			description: tr(
-				"“{}”, its isolated run directories, and result files will be permanently deleted. This cannot be undone.",
-				"“{}”及其隔离运行目录和结果文件会被永久删除，此操作无法撤销",
-			).replace("{}", edit.name),
-			label: tr("Delete Task", "删除任务"),
+			title: t("workspace.deleteTaskTitle"),
+			description: t("workspace.deleteTaskDescription", { name: edit.name }),
+			label: t("workspace.deleteTask"),
 		};
 	}
 	const managed = edit.kind === "managed";
 	return {
-		title: tr("Remove Workspace?", "移除工作区？"),
-		description: (managed
-			? tr(
-					"Tasks, Skill mounts, and the platform-managed template directory for “{}” will be permanently deleted. Enter the Workspace name to confirm.",
-					"“{}”的任务、技能挂载和平台托管模板目录都会被永久删除。请输入工作区名称确认",
-				)
-			: tr(
-					"Tasks and Skill mounts for “{}” will be deleted. The original local folder will not be changed or deleted.",
-					"“{}”的任务和技能挂载会被删除，本地原文件夹不会被修改或删除",
-				)
-		).replace("{}", edit.name),
-		label: tr("Remove Workspace", "移除工作区"),
+		title: t("workspace.removeTitle"),
+		description: managed
+			? t("workspace.removeManaged", { name: edit.name })
+			: t("workspace.removeExternal", { name: edit.name }),
+		label: t("workspace.remove"),
 		field: managed
-			? tr("Enter {} to confirm", "输入 {} 以确认").replace("{}", edit.name)
+			? t("workspace.confirmation", { name: edit.name })
 			: undefined,
 	};
 };
@@ -126,7 +108,7 @@ const WorkspaceDialog = (props: WorkspaceDialogProps) => {
 	const chooseFolder = async () => {
 		try {
 			const chosen = await FileDialog.openFolder({
-				title: tr("Choose a Workspace folder", "选择 Workspace 文件夹"),
+				title: t("workspace.chooseFolder"),
 			});
 			if (chosen) folder.set(chosen);
 		} catch (reason) {
@@ -165,10 +147,7 @@ const WorkspaceDialog = (props: WorkspaceDialogProps) => {
 			busy.set(false);
 			error.set(
 				edit.type === "create"
-					? tr(
-							"Workspace creation failed. Check the name and folder path",
-							"创建工作区失败，请检查名称和目录路径",
-						)
+					? t("workspace.createFailed")
 					: reason instanceof Error
 						? reason.message
 						: String(reason),
@@ -184,10 +163,10 @@ const WorkspaceDialog = (props: WorkspaceDialogProps) => {
 			close={props.close}
 		>
 			<If when={edit.type === "create"}>
-				<Text class="text-sm">{tr("Workspace source", "工作区来源")}</Text>
+				<Text class="text-sm">{t("workspace.source")}</Text>
 				<Tabs
 					class="flex-row rounded-[10px] bg-muted p-1"
-					accessibilityLabel={tr("Workspace source", "工作区来源")}
+					accessibilityLabel={t("workspace.source")}
 				>
 					<Each of={[true, false]}>
 						{(local) => (
@@ -198,8 +177,8 @@ const WorkspaceDialog = (props: WorkspaceDialogProps) => {
 							>
 								<Text class="text-sm">
 									{local()
-										? tr("Import local", "导入本地")
-										: tr("Platform managed", "平台托管")}
+										? t("workspace.importLocal")
+										: t("workspace.managed")}
 								</Text>
 							</Tab>
 						)}
@@ -220,14 +199,14 @@ const WorkspaceDialog = (props: WorkspaceDialogProps) => {
 				)}
 			</If>
 			<If when={external()}>
-				<Text class="text-sm">{tr("Source folder", "源文件夹")}</Text>
+				<Text class="text-sm">{t("workspace.sourceFolder")}</Text>
 				<Button
 					class="h-9 flex-row items-center gap-2 rounded-lg border border-border px-3 hover:bg-muted"
 					onPress={chooseFolder}
 				>
 					<Icon icon={FolderOpen} size={16} />
 					<Text class="flex-1 truncate text-sm">
-						{folder() ?? tr("Choose local folder", "选择本地文件夹")}
+						{folder() ?? t("workspace.chooseLocal")}
 					</Text>
 				</Button>
 			</If>
@@ -236,7 +215,7 @@ const WorkspaceDialog = (props: WorkspaceDialogProps) => {
 			</If>
 			<View class="mt-2 flex-row justify-end gap-2">
 				<Action
-					label={tr("Cancel", "取消")}
+					label={t("common.cancel")}
 					onPress={props.close}
 					disabled={busy()}
 				/>

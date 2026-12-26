@@ -3,7 +3,7 @@ import { Button } from "nsh/base";
 import { Icon } from "nsh-icon";
 import { ArrowUp, CircleCheck, SlidersHorizontal } from "nsh-icon-lucide";
 import { collapsed } from "~/stores/desktop";
-import { tr } from "~/utils/i18n";
+import { t } from "nsh/i18n";
 import { useAgentMenu } from "~/hooks/use-agent-menu";
 import { AGENTS } from "~/constants/agents";
 import { type Kind } from "~/types/work";
@@ -57,41 +57,35 @@ const AgentList = (props: AgentListProps) => {
 	const choosing = !!props.choose;
 	const config = (kind: Kind) => {
 		const status = probe(kind);
-		if (status.error()) return tr("Login check failed", "登录检查失败");
+		if (status.error()) return t("agents.loginCheckFailed");
 		const result = status();
-		if (!result) return tr("Checking…", "检查中…");
+		if (!result) return t("agents.checking");
 		return (
 			[result.model, result.mode].filter(Boolean).join(" · ") ||
-			tr("Unavailable", "不可用")
+			t("agents.unavailable")
 		);
 	};
 	const installation = (kind: Kind) => {
 		const result = probe(kind)();
 		if (!result) return "—";
-		if (!result.installed) return tr("Not installed", "未安装");
-		return result.loggedIn
-			? tr("Installed", "已安装")
-			: tr("Not signed in", "未登录");
+		if (!result.installed) return t("agents.notInstalled");
+		return result.loggedIn ? t("agents.installed") : t("agents.signedOut");
 	};
 	return (
 		<View class="gap-1 rounded-lg border border-border bg-background p-2 shadow-lg">
 			<View class="flex-row items-center justify-between p-2">
 				<Text class="text-sm font-semibold text-foreground">
-					{choosing
-						? tr("Running Agents", "已启动的 Agent")
-						: tr("Agent environment", "Agent 环境")}
+					{choosing ? t("agents.runningAgents") : t("agents.environment")}
 				</Text>
 				<Text class="text-xs text-muted-foreground">
 					{choosing
 						? "/agent"
-						: running().length + " " + tr("running", "个已启动")}
+						: t("agents.runningCount", { count: running().length })}
 				</Text>
 			</View>
 			<If when={choosing && !rows().length}>
 				<Text class="p-2 text-xs text-muted-foreground">
-					{processes.loading()
-						? tr("Checking…", "检查中…")
-						: tr("No running Agents", "没有已启动的 Agent")}
+					{processes.loading() ? t("agents.checking") : t("agents.noneRunning")}
 				</Text>
 			</If>
 			<Each of={rows()}>
@@ -126,8 +120,8 @@ const AgentList = (props: AgentListProps) => {
 								/>
 								<Text class="text-xs text-foreground">
 									{running().includes(kind())
-										? tr("Running", "已启动")
-										: tr("Not started", "未启动")}
+										? t("agents.running")
+										: t("agents.notStarted")}
 								</Text>
 							</View>
 							<If when={!choosing}>
@@ -144,10 +138,7 @@ const AgentList = (props: AgentListProps) => {
 			</Each>
 			<If when={!choosing}>
 				<Text class="p-2 text-xs text-muted-foreground">
-					{tr(
-						"Installation, process, and current configuration for local Agents",
-						"本机 Agent 的安装、启动和当前配置",
-					)}
+					{t("agents.environmentDescription")}
 				</Text>
 			</If>
 		</View>
@@ -207,7 +198,7 @@ const Environment = (props: EnvironmentProps) => {
 			>
 				<Button
 					class="size-11 items-center justify-center rounded-full border border-input bg-background shadow-lg"
-					accessibilityLabel={tr("View Agent environment", "查看 Agent 环境")}
+					accessibilityLabel={t("agents.showEnvironment")}
 					onPress={() =>
 						menu.set(menu() === "environment" ? null : "environment")
 					}

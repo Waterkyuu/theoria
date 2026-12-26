@@ -47,7 +47,7 @@ import {
 	type TaskSummary,
 } from "~/types/navigation";
 import { report } from "~/utils/error";
-import { tr } from "~/utils/i18n";
+import { t } from "nsh/i18n";
 import { WorkspaceDialog, type Edit } from "./workspace-dialog";
 import { useQuery } from "~/hooks/use-query";
 import { taskList } from "~/queries/task";
@@ -112,9 +112,7 @@ const ToggleSidebar = () => {
 	return (
 		<Button
 			accessibilityLabel={
-				collapsed()
-					? tr("Expand sidebar", "展开侧边栏")
-					: tr("Collapse sidebar", "收起侧边栏")
+				collapsed() ? t("sidebar.expand") : t("sidebar.collapse")
 			}
 			onPress={() => {
 				if (!reduceMotion()) LayoutAnimation.easeInEaseOut();
@@ -231,37 +229,25 @@ const Shell = (props: {
 						</Button>
 					</View>
 					<View class="mt-[9px] gap-1">
-						<Nav
-							name="compose"
-							icon={Target}
-							label={tr("New Task", "新任务")}
-						/>
-						<Nav
-							name="agents"
-							icon={Terminal}
-							label={tr("Agent access", "Agent 接入")}
-						/>
+						<Nav name="compose" icon={Target} label={t("sidebar.newTask")} />
+						<Nav name="agents" icon={Terminal} label={t("sidebar.agents")} />
 						<Nav
 							name="skills"
 							icon={Puzzle}
-							label={tr("Skill Library", "技能库")}
+							label={t("sidebar.skillLibrary")}
 						/>
 						<Nav
 							name="benchmarks"
 							icon={ChartColumn}
-							label={tr("Benchmark", "基准测试")}
+							label={t("sidebar.benchmark")}
 						/>
-						<Nav
-							name="board"
-							icon={Columns3}
-							label={tr("Run board", "运行看板")}
-						/>
+						<Nav name="board" icon={Columns3} label={t("sidebar.board")} />
 					</View>
 					<View class="mt-4">
 						<Section
-							label={tr("WORKSPACES", "工作区")}
+							label={t("sidebar.workspaces")}
 							open={folders}
-							addLabel={tr("Add workspace", "添加工作区")}
+							addLabel={t("sidebar.addWorkspace")}
 							add={() => edit.set({ type: "create" })}
 						/>
 						<If when={folders()}>
@@ -270,9 +256,9 @@ const Shell = (props: {
 							</Each>
 						</If>
 						<Section
-							label={tr("Recent", "最近")}
+							label={t("sidebar.recent")}
 							open={recent}
-							addLabel={tr("Recent New Task", "最近 新任务")}
+							addLabel={t("sidebar.newRecentTask")}
 							add={() => compose()}
 						/>
 						<If when={recent()}>
@@ -283,11 +269,7 @@ const Shell = (props: {
 					</View>
 				</Scroll>
 				<View class="px-[18px] pb-[11px] pt-1">
-					<Nav
-						name="settings"
-						icon={Settings}
-						label={tr("App settings", "应用设置")}
-					/>
+					<Nav name="settings" icon={Settings} label={t("sidebar.settings")} />
 				</View>
 			</View>
 			<Workspaces.Provider value={spaces}>{props.children}</Workspaces.Provider>
@@ -351,7 +333,7 @@ const WorkspaceRow = (props: {
 				<Button
 					class="text-muted-foreground hover:text-foreground"
 					classList={{ "opacity-0 focus-visible:opacity-100": !hover() }}
-					accessibilityLabel={props.space.name + " " + tr("New Task", "新任务")}
+					accessibilityLabel={props.space.name + " " + t("sidebar.newTask")}
 					onPress={() => compose(props.space.id)}
 				>
 					<Icon icon={Plus} size={16} />
@@ -416,7 +398,7 @@ const WorkspaceTree = (props: {
 	return (
 		<View>
 			<Group
-				label={tr("Tasks", "任务")}
+				label={t("sidebar.tasks")}
 				icon={Target}
 				count={tasks().data?.length ?? 0}
 				expanded
@@ -426,7 +408,7 @@ const WorkspaceTree = (props: {
 				</Each>
 			</Group>
 			<Group
-				label={tr("Benchmarks", "基准测试")}
+				label={t("sidebar.benchmarks")}
 				icon={Columns3}
 				count={mounts().data?.length ?? 0}
 			>
@@ -442,7 +424,7 @@ const WorkspaceTree = (props: {
 				</Each>
 			</Group>
 			<Group
-				label={tr("Mounted skills", "已挂载技能")}
+				label={t("sidebar.mountedSkills")}
 				icon={Puzzle}
 				count={skills().data?.length ?? 0}
 			>
@@ -563,7 +545,7 @@ const Actions = (props: ActionsProps) => {
 						"opacity-0 focus-visible:opacity-100":
 							!props.visible && !open() && !pinned(),
 					}}
-					accessibilityLabel={tr("More actions for", "更多操作") + " " + name()}
+					accessibilityLabel={t("sidebar.actions", { name: name() })}
 				>
 					<Icon icon={pinned() ? Pin : Ellipsis} size={16} />
 				</Button>
@@ -575,7 +557,7 @@ const Actions = (props: ActionsProps) => {
 			>
 				<Icon icon={pinned() ? PinOff : Pin} size={16} />
 				<Text class="text-sm">
-					{pinned() ? tr("Unpin", "取消置顶") : tr("Pin", "置顶")}
+					{pinned() ? t("common.unpin") : t("common.pin")}
 				</Text>
 			</MenuItem>
 			<MenuItem
@@ -583,7 +565,7 @@ const Actions = (props: ActionsProps) => {
 				onSelect={() => change("rename")}
 			>
 				<Icon icon={SquarePen} size={16} />
-				<Text class="text-sm">{tr("Rename", "重命名")}</Text>
+				<Text class="text-sm">{t("common.rename")}</Text>
 			</MenuItem>
 			<If when={space()}>
 				<MenuItem
@@ -594,7 +576,7 @@ const Actions = (props: ActionsProps) => {
 					}}
 				>
 					<Icon icon={FolderOpen} size={16} />
-					<Text class="text-sm">{tr("Open folder", "打开文件夹")}</Text>
+					<Text class="text-sm">{t("common.openFolder")}</Text>
 				</MenuItem>
 			</If>
 			<If when={removable()}>
@@ -604,7 +586,7 @@ const Actions = (props: ActionsProps) => {
 				>
 					<Icon icon={Trash2} size={16} />
 					<Text class="text-sm">
-						{space() ? tr("Remove", "移除") : tr("Delete", "删除")}
+						{space() ? t("common.remove") : t("common.delete")}
 					</Text>
 				</MenuItem>
 			</If>
