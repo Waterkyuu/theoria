@@ -1,12 +1,17 @@
-use crate::adapters::process::AgentProcessStates;
-use crate::domain::agent_activity::{AgentActivity, AgentActivityStatus, ContextUsage};
-use crate::domain::agent_kind::AgentKind;
-use leveldb_forensic::{decode_local_storage, LocalStorageRecord};
-use rusqlite::{Connection, OpenFlags, OptionalExtension};
-use serde::Deserialize;
+use super::claude::activity::{
+    claude_context_usage_from_jsonl, claude_status_from_jsonl, transcript_title_from_jsonl,
+};
+use super::codex::activity::{
+    codex_context_usage_from_jsonl, codex_status_from_jsonl, codex_titles_by_rollout_path,
+};
+use super::opencode::activity::opencode_activities_from_database;
+use super::workbuddy::activity::{latest_workbuddy_snapshot, workbuddy_activities_from_snapshot};
+use crate::libs::process::AgentProcessStates;
+use crate::models::domain::agent_activity::AgentActivity;
+use crate::models::domain::agent_kind::AgentKind;
 use std::cmp::Reverse;
-use std::collections::hash_map::DefaultHasher;
 use std::collections::HashMap;
+use std::collections::hash_map::DefaultHasher;
 use std::fs::{self, File};
 use std::hash::{Hash, Hasher};
 use std::io::{Read, Seek, SeekFrom};
@@ -17,8 +22,6 @@ const MAX_BOARD_ACTIVITIES: usize = 48;
 const MAX_SCAN_ENTRIES: usize = 10_000;
 const MAX_TRANSCRIPTS_PER_PRODUCT: usize = 16;
 const MAX_TRANSCRIPT_BYTES: u64 = 2 * 1024 * 1024;
-const MAX_MODEL_CATALOG_BYTES: u64 = 16 * 1024 * 1024;
-const WORKBUDDY_STATUS_SNAPSHOT_KEY: &str = "codebuddy-conversation-status-snapshot";
 
 /// Allowed local roots used by the passive activity adapter.
 #[derive(Debug, Clone, Default)]
@@ -193,532 +196,6 @@ impl SystemAgentActivityAdapter {
     }
 }
 
-#[derive(Debug, Deserialize)]
-struct CodexRolloutEvent {
-    /// Structured payload written by Codex for one rollout event.
-    payload: Option<CodexRolloutPayload>,
-    /// Official App Server notification method when protocol events are persisted.
-    method: Option<String>,
-    /// Official App Server notification parameters.
-    params: Option<CodexNotificationParams>,
-}
-
-#[derive(Debug, Deserialize)]
-struct CodexRolloutPayload {
-    /// Event or response-item discriminator.
-    #[serde(rename = "type")]
-    event_type: String,
-    /// Tool name when the response item invokes a tool.
-    name: Option<String>,
-    /// Identifier that pairs a tool invocation with its output.
-    call_id: Option<String>,
-    /// Token accounting attached to a token_count event.
-    info: Option<CodexTokenInfo>,
-}
-
-#[derive(Debug, Deserialize)]
-struct CodexTokenInfo {
-    /// Most recent model call rather than all tokens spent by the thread.
-    last_token_usage: Option<CodexLastTokenUsage>,
-    /// Effective input context capacity reported by the runtime.
-    model_context_window: Option<u64>,
-}
-
-#[derive(Debug, Deserialize)]
-struct CodexLastTokenUsage {
-    /// Current model input, including cached input tokens.
-    input_tokens: u64,
-}
-
-#[derive(Debug, Deserialize)]
-struct CodexNotificationParams {
-    /// Current thread lifecycle for thread/status/changed notifications.
-    status: Option<CodexThreadStatus>,
-    /// Current or terminal turn lifecycle for turn notifications.
-    turn: Option<CodexTurnStatus>,
-}
-
-#[derive(Debug, Deserialize)]
-struct CodexThreadStatus {
-    /// Thread lifecycle discriminator such as active or systemError.
-    #[serde(rename = "type")]
-    status_type: String,
-    /// Reasons an active turn cannot proceed without the user.
-    #[serde(rename = "activeFlags", default)]
-    active_flags: Vec<String>,
-}
-
-#[derive(Debug, Deserialize)]
-struct CodexTurnStatus {
-    /// Official turn lifecycle such as inProgress, completed, interrupted, or failed.
-    status: String,
-}
-
-#[derive(Debug, Deserialize)]
-struct ClaudeTranscriptEvent {
-    /// Transcript event discriminator.
-    #[serde(rename = "type")]
-    event_type: Option<String>,
-    /// Official Claude Code hook lifecycle discriminator.
-    hook_event_name: Option<String>,
-    /// Official Notification subtype such as permission_prompt or idle_prompt.
-    notification_type: Option<String>,
-    /// System-event subtype used for terminal failures.
-    subtype: Option<String>,
-    /// Conversation message carried by user and assistant events.
-    message: Option<ClaudeTranscriptMessage>,
-    /// WorkBuddy stores the role directly on its message event.
-    role: Option<String>,
-    /// WorkBuddy stores content directly on its message event.
-    content: Option<ClaudeTranscriptContent>,
-    /// WorkBuddy marks generated command traffic so it cannot become a task title.
-    #[serde(rename = "providerData")]
-    provider_data: Option<WorkBuddyProviderData>,
-    /// Claude Code marker written for API failures in persisted transcripts.
-    #[serde(rename = "isApiErrorMessage", default)]
-    is_api_error_message: bool,
-}
-
-#[derive(Debug, Deserialize)]
-struct ClaudeTranscriptMessage {
-    /// Message role supplied by the transcript protocol.
-    role: String,
-    /// Reason the assistant stopped its current response.
-    stop_reason: Option<String>,
-    /// String or block-based message content.
-    content: Option<ClaudeTranscriptContent>,
-    /// Exact model identifier used by the assistant response.
-    model: Option<String>,
-    /// Provider-reported input accounting for this response.
-    usage: Option<ClaudeInputUsage>,
-}
-
-#[derive(Debug, Deserialize)]
-struct ClaudeInputUsage {
-    /// Uncached model input tokens.
-    input_tokens: u64,
-    /// Input tokens written to Claude's prompt cache.
-    #[serde(default)]
-    cache_creation_input_tokens: u64,
-    /// Input tokens read from Claude's prompt cache.
-    #[serde(default)]
-    cache_read_input_tokens: u64,
-}
-
-#[derive(Debug, Deserialize)]
-struct WorkBuddyProviderData {
-    /// Generated slash-command events are not user-authored task descriptions.
-    #[serde(rename = "skipRun", default)]
-    skip_run: bool,
-}
-
-#[derive(Debug, Deserialize)]
-struct OpenCodeMessageData {
-    /// OpenCode message role used to ignore empty sessions.
-    role: String,
-    /// Completion time is present only after the assistant turn settles.
-    time: OpenCodeMessageTime,
-    /// Structured provider or interruption error retained on failed assistant messages.
-    error: Option<serde_json::Value>,
-    /// Provider key used to find the effective model in OpenCode's local catalog.
-    #[serde(rename = "providerID")]
-    provider_id: Option<String>,
-    /// Model key used to find the effective context-window limit.
-    #[serde(rename = "modelID")]
-    model_id: Option<String>,
-    /// Latest request accounting, split by uncached and cached input.
-    tokens: Option<OpenCodeTokenUsage>,
-}
-
-#[derive(Debug, Deserialize)]
-struct OpenCodeTokenUsage {
-    /// Uncached input tokens in this model request.
-    input: u64,
-    /// Cached input token categories, when the provider reports them.
-    cache: Option<OpenCodeCachedInput>,
-}
-
-#[derive(Debug, Deserialize)]
-struct OpenCodeCachedInput {
-    /// Previously cached input tokens.
-    #[serde(default)]
-    read: u64,
-    /// Input tokens written to the provider cache.
-    #[serde(default)]
-    write: u64,
-}
-
-#[derive(Debug, Deserialize)]
-struct OpenCodeCatalogProvider {
-    /// Models known to this provider, keyed by the persisted model ID.
-    models: HashMap<String, OpenCodeCatalogModel>,
-}
-
-#[derive(Debug, Deserialize)]
-struct OpenCodeCatalogModel {
-    /// Maximum model context advertised by the cached catalog.
-    limit: OpenCodeModelLimit,
-}
-
-#[derive(Debug, Deserialize)]
-struct OpenCodeModelLimit {
-    /// Maximum input and output tokens in one model context.
-    context: u64,
-}
-
-#[derive(Debug, Deserialize)]
-struct OpenCodeMessageTime {
-    /// Unix milliseconds when the assistant turn completed.
-    completed: Option<u64>,
-}
-
-#[derive(Debug, Deserialize)]
-struct OpenCodePartData {
-    /// Part discriminator such as text, tool, or reasoning.
-    #[serde(rename = "type")]
-    part_type: String,
-    /// User-authored prompt text for text parts.
-    text: Option<String>,
-    /// Synthetic tool echoes must not become task titles.
-    #[serde(default)]
-    synthetic: bool,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(untagged)]
-enum ClaudeTranscriptContent {
-    Text(String),
-    Blocks(Vec<ClaudeTranscriptBlock>),
-}
-
-#[derive(Debug, Deserialize)]
-struct ClaudeTranscriptBlock {
-    /// Content-block discriminator such as tool_use or tool_result.
-    #[serde(rename = "type")]
-    block_type: String,
-    /// Tool identifier created by a tool_use block.
-    id: Option<String>,
-    /// Tool name supplied by a tool_use block.
-    name: Option<String>,
-    /// Identifier that links a tool_result block to the request.
-    tool_use_id: Option<String>,
-    /// Text carried by Claude text blocks and WorkBuddy input_text blocks.
-    text: Option<String>,
-}
-
-/// Maps persisted Codex turn events to the official shared board lifecycle.
-fn codex_status_from_jsonl(contents: &str, process_running: bool) -> Option<AgentActivityStatus> {
-    let mut status = None;
-    let mut pending_user_input = None;
-
-    for event in contents
-        .lines()
-        .filter_map(|line| serde_json::from_str::<CodexRolloutEvent>(line).ok())
-    {
-        match event.method.as_deref() {
-            Some("thread/status/changed") => {
-                if let Some(thread_status) = event
-                    .params
-                    .as_ref()
-                    .and_then(|params| params.status.as_ref())
-                {
-                    status = match thread_status.status_type.as_str() {
-                        "active"
-                            if thread_status.active_flags.iter().any(|flag| {
-                                matches!(flag.as_str(), "waitingOnApproval" | "waitingOnUserInput")
-                            }) =>
-                        {
-                            Some(AgentActivityStatus::Waiting)
-                        }
-                        "active" => Some(AgentActivityStatus::Running),
-                        "idle" => Some(AgentActivityStatus::Finish),
-                        "systemError" => Some(AgentActivityStatus::Error),
-                        _ => status,
-                    };
-                }
-                continue;
-            }
-            Some("turn/started") => {
-                status = Some(AgentActivityStatus::Running);
-                continue;
-            }
-            Some("turn/completed") => {
-                status = match event
-                    .params
-                    .as_ref()
-                    .and_then(|params| params.turn.as_ref())
-                    .map(|turn| turn.status.as_str())
-                {
-                    Some("completed") => Some(AgentActivityStatus::Finish),
-                    Some("interrupted" | "failed") => Some(AgentActivityStatus::Error),
-                    Some("inProgress") => Some(AgentActivityStatus::Running),
-                    _ => status,
-                };
-                continue;
-            }
-            _ => {}
-        }
-        let Some(payload) = event.payload else {
-            continue;
-        };
-        match payload.event_type.as_str() {
-            "task_started" => {
-                status = Some(AgentActivityStatus::Running);
-                pending_user_input = None;
-            }
-            "function_call" | "custom_tool_call"
-                if payload.name.as_deref() == Some("request_user_input") =>
-            {
-                status = Some(AgentActivityStatus::Waiting);
-                pending_user_input = payload.call_id;
-            }
-            "function_call_output" | "custom_tool_call_output"
-                if payload.call_id == pending_user_input =>
-            {
-                status = Some(AgentActivityStatus::Running);
-                pending_user_input = None;
-            }
-            "task_complete" => {
-                status = Some(AgentActivityStatus::Finish);
-                pending_user_input = None;
-            }
-            "turn_aborted" => {
-                status = Some(AgentActivityStatus::Error);
-                pending_user_input = None;
-            }
-            "reasoning"
-            | "agent_reasoning"
-            | "agent_message"
-            | "message"
-            | "token_count"
-            | "function_call"
-            | "custom_tool_call"
-            | "function_call_output"
-            | "custom_tool_call_output"
-                if status.is_none() =>
-            {
-                status = Some(AgentActivityStatus::Running);
-            }
-            _ => {}
-        }
-    }
-
-    match status {
-        Some(AgentActivityStatus::Running | AgentActivityStatus::Waiting) if !process_running => {
-            Some(AgentActivityStatus::Error)
-        }
-        value => value,
-    }
-}
-
-/// Maps Claude Code transcript messages to prompt, question, completion, and failure states.
-fn claude_status_from_jsonl(contents: &str, process_running: bool) -> Option<AgentActivityStatus> {
-    let mut status = None;
-    let mut pending_question = None;
-
-    for event in contents
-        .lines()
-        .filter_map(|line| serde_json::from_str::<ClaudeTranscriptEvent>(line).ok())
-    {
-        match event.hook_event_name.as_deref() {
-            Some("PermissionRequest") => {
-                status = Some(AgentActivityStatus::Waiting);
-                continue;
-            }
-            Some("Notification")
-                if matches!(
-                    event.notification_type.as_deref(),
-                    Some("permission_prompt" | "idle_prompt" | "elicitation_dialog")
-                ) =>
-            {
-                status = Some(AgentActivityStatus::Waiting);
-                continue;
-            }
-            Some("Stop") => {
-                status = Some(AgentActivityStatus::Finish);
-                continue;
-            }
-            Some("StopFailure") => {
-                status = Some(AgentActivityStatus::Error);
-                continue;
-            }
-            Some("UserPromptSubmit" | "PreToolUse" | "PostToolUse" | "PostToolUseFailure") => {
-                status = Some(AgentActivityStatus::Running);
-                continue;
-            }
-            _ => {}
-        }
-        if event.is_api_error_message || event.subtype.as_deref() == Some("api_error") {
-            status = Some(AgentActivityStatus::Error);
-            pending_question = None;
-            continue;
-        }
-        let Some(message) = event.message else {
-            continue;
-        };
-        match (event.event_type.as_deref(), message.role.as_str()) {
-            (Some("user"), "user") => {
-                let answered_question = match &message.content {
-                    Some(ClaudeTranscriptContent::Text(text)) => {
-                        let _ = text;
-                        false
-                    }
-                    Some(ClaudeTranscriptContent::Blocks(blocks)) => blocks.iter().any(|block| {
-                        block.block_type == "tool_result" && block.tool_use_id == pending_question
-                    }),
-                    None => false,
-                };
-                if answered_question || pending_question.is_none() {
-                    status = Some(AgentActivityStatus::Running);
-                    if answered_question {
-                        pending_question = None;
-                    }
-                }
-            }
-            (Some("assistant"), "assistant") => {
-                if let Some(ClaudeTranscriptContent::Blocks(blocks)) = &message.content {
-                    if let Some(question) = blocks.iter().find(|block| {
-                        block.block_type == "tool_use"
-                            && block.name.as_deref() == Some("AskUserQuestion")
-                    }) {
-                        pending_question = question.id.clone();
-                        status = Some(AgentActivityStatus::Waiting);
-                        continue;
-                    }
-                }
-                status = match message.stop_reason.as_deref() {
-                    Some("end_turn" | "stop_sequence") => Some(AgentActivityStatus::Finish),
-                    Some("max_tokens" | "refusal") => Some(AgentActivityStatus::Error),
-                    Some("tool_use") | None => Some(AgentActivityStatus::Running),
-                    Some(_) => status,
-                };
-            }
-            _ => {}
-        }
-    }
-
-    match status {
-        Some(AgentActivityStatus::Running | AgentActivityStatus::Waiting) if !process_running => {
-            Some(AgentActivityStatus::Error)
-        }
-        value => value,
-    }
-}
-
-/// Uses only recent model calls, so cumulative spend never masquerades as context occupancy.
-fn codex_context_usage_from_jsonl(contents: &str) -> Option<ContextUsage> {
-    let mut latest = None;
-    for event in contents
-        .lines()
-        .filter_map(|line| serde_json::from_str::<CodexRolloutEvent>(line).ok())
-    {
-        let Some(payload) = event.payload else {
-            continue;
-        };
-        if payload.event_type == "context_compacted" {
-            latest = None;
-        }
-        if payload.event_type != "token_count" {
-            continue;
-        }
-        let Some(info) = payload.info else {
-            continue;
-        };
-        latest = info.last_token_usage.and_then(|usage| {
-            let window_tokens = info.model_context_window.filter(|window| *window > 0)?;
-            Some(ContextUsage {
-                used_tokens: usage.input_tokens,
-                window_tokens,
-            })
-        });
-    }
-    latest
-}
-
-/// Restricts estimates to model families with a documented context-window size.
-fn claude_model_window_tokens(model: &str) -> Option<u64> {
-    const ONE_MILLION_MODELS: &[&str] = &[
-        "claude-sonnet-4-6",
-        "claude-sonnet-5",
-        "claude-opus-4-6",
-        "claude-opus-4-7",
-        "claude-opus-4-8",
-        "claude-opus-5",
-        "claude-mythos",
-        "claude-fable",
-    ];
-    const TWO_HUNDRED_THOUSAND_MODELS: &[&str] = &[
-        "claude-3-",
-        "claude-haiku-4-5",
-        "claude-sonnet-4-5",
-        "claude-sonnet-4-",
-        "claude-opus-4-5",
-        "claude-opus-4-",
-    ];
-
-    if ONE_MILLION_MODELS
-        .iter()
-        .any(|prefix| model.starts_with(prefix))
-    {
-        Some(1_000_000)
-    } else if TWO_HUNDRED_THOUSAND_MODELS
-        .iter()
-        .any(|prefix| model.starts_with(prefix))
-    {
-        Some(200_000)
-    } else {
-        None
-    }
-}
-
-/// Claude reports cached input separately, but all three input categories occupy context.
-fn claude_context_usage_from_jsonl(contents: &str) -> Option<ContextUsage> {
-    let mut latest = None;
-    for event in contents
-        .lines()
-        .filter_map(|line| serde_json::from_str::<ClaudeTranscriptEvent>(line).ok())
-    {
-        if event.subtype.as_deref() == Some("compact_boundary") {
-            latest = None;
-        }
-        if event.event_type.as_deref() != Some("assistant") {
-            continue;
-        }
-        let Some(message) = event.message else {
-            continue;
-        };
-        latest = message
-            .usage
-            .zip(
-                message
-                    .model
-                    .as_deref()
-                    .and_then(claude_model_window_tokens),
-            )
-            .map(|(usage, window_tokens)| ContextUsage {
-                used_tokens: usage
-                    .input_tokens
-                    .saturating_add(usage.cache_creation_input_tokens)
-                    .saturating_add(usage.cache_read_input_tokens),
-                window_tokens,
-            });
-    }
-    latest
-}
-
-/// Maps WorkBuddy's documented conversation protocol states to the shared four-state board.
-fn workbuddy_status_from_protocol(status: &str) -> Option<AgentActivityStatus> {
-    match status.to_ascii_lowercase().as_str() {
-        "working" | "running" | "planning" | "connecting" => Some(AgentActivityStatus::Running),
-        "pending" => Some(AgentActivityStatus::Waiting),
-        "idle" | "completed" | "archived" => Some(AgentActivityStatus::Finish),
-        "failed" | "error" | "terminated" | "cancelled" | "canceled" => {
-            Some(AgentActivityStatus::Error)
-        }
-        _ => None,
-    }
-}
-
 /// Reads one bounded transcript tail and returns a privacy-safe latest-task summary.
 fn activity_from_transcript(
     path: &Path,
@@ -757,39 +234,8 @@ fn activity_from_transcript(
     })
 }
 
-/// Extracts the first user-authored prompt while ignoring generated command traffic.
-fn transcript_title_from_jsonl(contents: &str) -> Option<String> {
-    contents
-        .lines()
-        .filter_map(|line| serde_json::from_str::<ClaudeTranscriptEvent>(line).ok())
-        .filter(|event| {
-            !event
-                .provider_data
-                .as_ref()
-                .is_some_and(|data| data.skip_run)
-        })
-        .find_map(|event| {
-            let (role, content) = match event.message {
-                Some(message) => (Some(message.role), message.content),
-                None => (event.role, event.content),
-            };
-            if role.as_deref() != Some("user") {
-                return None;
-            }
-            match content? {
-                ClaudeTranscriptContent::Text(text) => readable_transcript_title(&text),
-                ClaudeTranscriptContent::Blocks(blocks) => blocks.into_iter().find_map(|block| {
-                    matches!(block.block_type.as_str(), "text" | "input_text")
-                        .then_some(block.text)
-                        .flatten()
-                        .and_then(|text| readable_transcript_title(&text))
-                }),
-            }
-        })
-}
-
 /// Keeps task cards compact and rejects XML-wrapped system or slash-command messages.
-fn readable_transcript_title(text: &str) -> Option<String> {
+pub(super) fn readable_transcript_title(text: &str) -> Option<String> {
     let trimmed = text.trim();
     if trimmed.is_empty()
         || ["<system-reminder", "<command-name", "<local-command"]
@@ -798,34 +244,8 @@ fn readable_transcript_title(text: &str) -> Option<String> {
     {
         return None;
     }
-    let normalized = trimmed.split_whitespace().collect::<Vec<_>>().join(" ");
-    Some(normalized.chars().take(120).collect())
-}
-
-/// Decodes WorkBuddy's conversation-status map without exposing conversation identifiers.
-fn workbuddy_activities_from_snapshot(
-    contents: &str,
-    updated_at_ms: u64,
-    titles: &HashMap<String, String>,
-) -> Vec<AgentActivity> {
-    let Ok(statuses) = serde_json::from_str::<HashMap<String, String>>(contents) else {
-        return Vec::new();
-    };
-    let mut activities: Vec<_> = statuses
-        .into_iter()
-        .filter_map(|(source_id, protocol_status)| {
-            Some(AgentActivity {
-                id: opaque_activity_id(AgentKind::WorkBuddy, &source_id),
-                title: titles.get(&source_id).cloned(),
-                agent: AgentKind::WorkBuddy,
-                status: workbuddy_status_from_protocol(&protocol_status)?,
-                updated_at_ms,
-                context_usage: None,
-            })
-        })
-        .collect();
-    activities.sort_by(|left, right| left.id.cmp(&right.id));
-    activities
+    let compact_title = trimmed.split_whitespace().collect::<Vec<_>>().join(" ");
+    Some(compact_title.chars().take(120).collect())
 }
 
 /// Maps WorkBuddy session IDs to readable transcript titles for its separate status snapshot.
@@ -838,222 +258,6 @@ fn transcript_titles_by_file_stem(root: &Path) -> HashMap<String, String> {
             Some((session_id, title))
         })
         .collect()
-}
-
-/// Reads recent OpenCode sessions from its product-owned database without starting a server.
-fn opencode_activities_from_database(
-    database_path: &Path,
-    model_catalog_path: Option<&Path>,
-    process_running: bool,
-) -> Vec<AgentActivity> {
-    let Ok(database) = Connection::open_with_flags(
-        database_path,
-        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    ) else {
-        return Vec::new();
-    };
-    let Ok(mut statement) = database.prepare(
-        "SELECT session.id, session.title, session.time_updated, message.data \
-         FROM session JOIN message ON message.id = (\
-             SELECT latest.id FROM message AS latest \
-             WHERE latest.session_id = session.id \
-             ORDER BY latest.time_created DESC, latest.id DESC LIMIT 1\
-         ) \
-         WHERE session.parent_id IS NULL AND session.time_archived IS NULL \
-         ORDER BY session.time_updated DESC LIMIT 16",
-    ) else {
-        return Vec::new();
-    };
-    let Ok(rows) = statement.query_map([], |row| {
-        Ok((
-            row.get::<_, String>(0)?,
-            row.get::<_, String>(1)?,
-            row.get::<_, i64>(2)?,
-            row.get::<_, String>(3)?,
-        ))
-    }) else {
-        return Vec::new();
-    };
-    let sessions: Vec<_> = rows.filter_map(Result::ok).collect();
-    drop(statement);
-    let models = model_catalog_path.and_then(read_opencode_model_catalog);
-
-    sessions
-        .into_iter()
-        .filter_map(|(session_id, stored_title, updated_at_ms, message_json)| {
-            let updated_at_ms = u64::try_from(updated_at_ms).ok()?;
-            let message = serde_json::from_str::<OpenCodeMessageData>(&message_json).ok()?;
-            let title = (!stored_title.trim().is_empty()
-                && !stored_title.starts_with("New session -"))
-            .then(|| stored_title.trim().to_string())
-            .or_else(|| opencode_first_user_title(&database, &session_id));
-            let status = if message.error.is_some() {
-                AgentActivityStatus::Error
-            } else if message.role == "assistant" && message.time.completed.is_some() {
-                AgentActivityStatus::Finish
-            } else if process_running {
-                AgentActivityStatus::Running
-            } else {
-                AgentActivityStatus::Error
-            };
-
-            Some(AgentActivity {
-                id: opaque_activity_id(AgentKind::OpenCode, &session_id),
-                title,
-                agent: AgentKind::OpenCode,
-                status,
-                updated_at_ms,
-                context_usage: models.as_ref().and_then(|models| {
-                    opencode_latest_context_usage(&database, &session_id, models)
-                }),
-            })
-        })
-        .collect()
-}
-
-/// Reads only OpenCode's bounded local catalog; custom or missing models degrade to no metric.
-fn read_opencode_model_catalog(path: &Path) -> Option<HashMap<String, OpenCodeCatalogProvider>> {
-    let metadata = fs::symlink_metadata(path).ok()?;
-    if !metadata.is_file()
-        || metadata.file_type().is_symlink()
-        || metadata.len() > MAX_MODEL_CATALOG_BYTES
-    {
-        return None;
-    }
-    let contents = fs::read_to_string(path).ok()?;
-    serde_json::from_str(&contents).ok()
-}
-
-/// Finds the most recent assistant request, even when a user prompt is the latest message.
-fn opencode_latest_context_usage(
-    database: &Connection,
-    session_id: &str,
-    models: &HashMap<String, OpenCodeCatalogProvider>,
-) -> Option<ContextUsage> {
-    let mut statement = database
-        .prepare(
-            "SELECT data FROM message WHERE session_id = ?1 \
-             ORDER BY time_created DESC, id DESC LIMIT 32",
-        )
-        .ok()?;
-    let rows = statement
-        .query_map([session_id], |row| row.get::<_, String>(0))
-        .ok()?;
-    let latest = rows
-        .filter_map(Result::ok)
-        .filter_map(|data| serde_json::from_str::<OpenCodeMessageData>(&data).ok())
-        .find(|message| message.role == "assistant" && message.tokens.is_some());
-    let message = latest?;
-    let provider = models.get(message.provider_id.as_deref()?)?;
-    let window_tokens = provider
-        .models
-        .get(message.model_id.as_deref()?)?
-        .limit
-        .context;
-    if window_tokens == 0 {
-        return None;
-    }
-    let tokens = message.tokens?;
-    let cached = tokens
-        .cache
-        .unwrap_or(OpenCodeCachedInput { read: 0, write: 0 });
-    Some(ContextUsage {
-        used_tokens: tokens
-            .input
-            .saturating_add(cached.read)
-            .saturating_add(cached.write),
-        window_tokens,
-    })
-}
-
-/// Falls back to OpenCode's first real text part before exposing an empty generated title.
-fn opencode_first_user_title(database: &Connection, session_id: &str) -> Option<String> {
-    let mut statement = database
-        .prepare(
-            "SELECT message.data, part.data FROM message \
-             JOIN part ON part.message_id = message.id \
-             WHERE message.session_id = ?1 \
-             ORDER BY message.time_created, part.time_created, part.id",
-        )
-        .ok()?;
-    let rows = statement
-        .query_map([session_id], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-        })
-        .ok()?;
-    let parts: Vec<_> = rows.filter_map(Result::ok).collect();
-    drop(statement);
-
-    parts.into_iter().find_map(|(message_json, part_json)| {
-        let message = serde_json::from_str::<OpenCodeMessageData>(&message_json).ok()?;
-        let part = serde_json::from_str::<OpenCodePartData>(&part_json).ok()?;
-        (message.role == "user" && part.part_type == "text" && !part.synthetic)
-            .then_some(part.text)
-            .flatten()
-            .and_then(|text| readable_transcript_title(&text))
-    })
-}
-
-/// Resolves only titles for already bounded rollout paths without exposing thread identifiers.
-fn codex_titles_by_rollout_path(
-    database_path: &Path,
-    rollout_paths: &[PathBuf],
-) -> HashMap<PathBuf, String> {
-    let Ok(database) = Connection::open_with_flags(
-        database_path,
-        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    ) else {
-        return HashMap::new();
-    };
-    let Ok(mut statement) = database.prepare(
-        "SELECT COALESCE(NULLIF(TRIM(name), ''), NULLIF(TRIM(title), '')) \
-         FROM threads WHERE rollout_path = ?1 LIMIT 1",
-    ) else {
-        return HashMap::new();
-    };
-    let mut titles = HashMap::new();
-
-    for path in rollout_paths {
-        let title = statement
-            .query_row([path.to_string_lossy().as_ref()], |row| {
-                row.get::<_, Option<String>>(0)
-            })
-            .optional();
-        if let Ok(Some(Some(title))) = title {
-            // A manual Codex rename takes precedence through the query's name/title ordering.
-            titles.insert(path.clone(), title);
-        }
-    }
-
-    titles
-}
-
-/// Finds the latest non-deleted WorkBuddy status snapshot retained by Chromium LevelDB.
-fn latest_workbuddy_snapshot(path: &Path) -> Option<(String, u64)> {
-    if !fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_dir()) {
-        return None;
-    }
-    let records = decode_local_storage(path).ok()?;
-    let (_, value) = records
-        .into_iter()
-        .filter_map(|record| match record {
-            LocalStorageRecord::Data {
-                script_key,
-                value,
-                seq,
-                deleted: false,
-                ..
-            } if !script_key.lossy
-                && !value.lossy
-                && script_key.text == WORKBUDDY_STATUS_SNAPSHOT_KEY =>
-            {
-                Some((seq, value.text))
-            }
-            _ => None,
-        })
-        .max_by_key(|(seq, _)| *seq)?;
-    let updated_at_ms = directory_modified_millis(path)?;
-    Some((value, updated_at_ms))
 }
 
 /// Recursively collects only the newest bounded JSONL files below one trusted product root.
@@ -1123,42 +327,22 @@ fn read_bounded_file_tail(path: &Path) -> Option<String> {
     file.take(MAX_TRANSCRIPT_BYTES)
         .read_to_end(&mut bytes)
         .ok()?;
-    let mut contents = String::from_utf8(bytes).ok()?;
     if start > 0 {
-        let first_newline = contents.find('\n')?;
-        contents.drain(..=first_newline);
+        // The byte limit can split a UTF-8 character in the discarded partial record.
+        let first_newline = bytes.iter().position(|byte| *byte == b'\n')?;
+        bytes.drain(..=first_newline);
     }
-    Some(contents)
-}
-
-/// Returns the newest data-file modification time inside the WorkBuddy LevelDB directory.
-fn directory_modified_millis(path: &Path) -> Option<u64> {
-    fs::read_dir(path)
-        .ok()?
-        .flatten()
-        .filter_map(|entry| {
-            let file_type = entry.file_type().ok()?;
-            if !file_type.is_file() || file_type.is_symlink() {
-                return None;
-            }
-            entry
-                .metadata()
-                .ok()?
-                .modified()
-                .ok()
-                .and_then(system_time_millis)
-        })
-        .max()
+    String::from_utf8(bytes).ok()
 }
 
 /// Converts a filesystem timestamp to the bounded Unix-millisecond representation.
-fn system_time_millis(time: SystemTime) -> Option<u64> {
+pub(super) fn system_time_millis(time: SystemTime) -> Option<u64> {
     let millis = time.duration_since(UNIX_EPOCH).ok()?.as_millis();
     u64::try_from(millis).ok()
 }
 
 /// Hashes a sensitive source identifier into an opaque product-scoped display identifier.
-fn opaque_activity_id(agent: AgentKind, source_id: &str) -> String {
+pub(super) fn opaque_activity_id(agent: AgentKind, source_id: &str) -> String {
     let mut hasher = DefaultHasher::new();
     source_id.hash(&mut hasher);
     format!("{}-{:016x}", agent.as_str(), hasher.finish())
@@ -1167,14 +351,14 @@ fn opaque_activity_id(agent: AgentKind, source_id: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
+        AgentActivityAdapter, AgentActivitySourcePaths, SystemAgentActivityAdapter,
         activity_from_transcript, claude_status_from_jsonl, codex_status_from_jsonl,
         opencode_activities_from_database, workbuddy_activities_from_snapshot,
-        workbuddy_status_from_protocol, AgentActivityAdapter, AgentActivitySourcePaths,
-        SystemAgentActivityAdapter,
     };
-    use crate::adapters::process::AgentProcessStates;
-    use crate::domain::agent_activity::{AgentActivityStatus, ContextUsage};
-    use crate::domain::agent_kind::AgentKind;
+    use crate::libs::process::AgentProcessStates;
+    use crate::libs::workbuddy::activity::workbuddy_status_from_protocol;
+    use crate::models::domain::agent_activity::{AgentActivityStatus, ContextUsage};
+    use crate::models::domain::agent_kind::AgentKind;
     use rusqlite::Connection;
     use std::collections::HashMap;
     use std::fs;
@@ -1195,6 +379,21 @@ mod tests {
         }
         fs::write(&path, contents).expect("temporary transcript should be writable");
         path
+    }
+
+    #[test]
+    fn keeps_complete_events_after_a_split_utf8_character() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("session.jsonl");
+        let text = format!(
+            "💬{}\ncomplete",
+            "x".repeat(super::MAX_TRANSCRIPT_BYTES as usize - 10)
+        );
+        std::fs::write(&path, text).unwrap();
+        assert_eq!(
+            super::read_bounded_file_tail(&path).as_deref(),
+            Some("complete")
+        );
     }
 
     #[test]
@@ -1694,14 +893,20 @@ mod tests {
 
         assert_eq!(activities.len(), 3);
         assert_eq!(activities[0].updated_at_ms, 42);
-        assert!(activities
-            .iter()
-            .any(|activity| activity.title.as_deref() == Some("Plan release")));
-        assert!(activities
-            .iter()
-            .all(|activity| activity.agent == AgentKind::WorkBuddy));
-        assert!(activities
-            .iter()
-            .all(|activity| !activity.id.contains("conversation-")));
+        assert!(
+            activities
+                .iter()
+                .any(|activity| activity.title.as_deref() == Some("Plan release"))
+        );
+        assert!(
+            activities
+                .iter()
+                .all(|activity| activity.agent == AgentKind::WorkBuddy)
+        );
+        assert!(
+            activities
+                .iter()
+                .all(|activity| !activity.id.contains("conversation-"))
+        );
     }
 }

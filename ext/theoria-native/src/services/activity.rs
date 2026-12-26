@@ -1,8 +1,8 @@
-use crate::adapters::activity::{AgentActivityAdapter, SystemAgentActivityAdapter};
-use crate::adapters::process::AgentProcessStates;
-use crate::domain::agent_activity::AgentActivity;
+use crate::libs::activity::{AgentActivityAdapter, SystemAgentActivityAdapter};
+use crate::libs::process::AgentProcessStates;
+use crate::models::domain::agent_activity::AgentActivity;
 use crate::utils::debounce::EventDebouncer;
-use notify::{recommended_watcher, Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
+use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher, recommended_watcher};
 use std::ffi::OsStr;
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -50,15 +50,21 @@ impl<A: AgentActivityAdapter + Send + Sync + 'static> AgentActivityMonitor<A> {
         let (debouncer, trigger) = EventDebouncer::start(move || refresh_activity_state(&state))
             .map_err(notify::Error::io)?;
         let mut watcher = recommended_watcher(move |result: notify::Result<Event>| {
-            if result.as_ref().is_ok_and(event_affects_agent_activity) {
-                // A disconnected trigger means application teardown already owns cleanup.
-                let _monitor_is_active = trigger.signal_change().is_ok();
+            match result {
+                Ok(event) if !event_affects_agent_activity(&event) => return,
+                Ok(_) => {}
+                // Notifications may have been lost. A bounded rescan repairs the snapshot.
+                Err(_) => eprintln!("Activity watcher failed, requesting a refresh"),
+            }
+            if trigger.signal_change().is_err() {
+                eprintln!("Activity refresh worker is unavailable");
             }
         })?;
         let mut watched_any_path = false;
         for path in monitor.state.adapter.watch_paths() {
-            if watcher.watch(&path, RecursiveMode::Recursive).is_ok() {
-                watched_any_path = true;
+            match watcher.watch(&path, RecursiveMode::Recursive) {
+                Ok(()) => watched_any_path = true,
+                Err(_) => eprintln!("Could not watch an activity source"),
             }
         }
         monitor._watcher = watched_any_path.then(|| Mutex::new(watcher));
@@ -174,11 +180,11 @@ fn lock_or_recover<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 #[cfg(test)]
 mod tests {
-    use super::{event_affects_agent_activity, AgentActivityMonitor};
-    use crate::adapters::activity::AgentActivityAdapter;
-    use crate::adapters::process::AgentProcessStates;
-    use crate::domain::agent_activity::{AgentActivity, AgentActivityStatus};
-    use crate::domain::agent_kind::AgentKind;
+    use super::{AgentActivityMonitor, event_affects_agent_activity};
+    use crate::libs::activity::AgentActivityAdapter;
+    use crate::libs::process::AgentProcessStates;
+    use crate::models::domain::agent_activity::{AgentActivity, AgentActivityStatus};
+    use crate::models::domain::agent_kind::AgentKind;
     use notify::{Event, EventKind};
     use std::path::PathBuf;
     use std::sync::mpsc;
