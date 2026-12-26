@@ -29,11 +29,8 @@ Read each applicable reference before editing. Revisit this table when the scope
 
 | Change | Required reference |
 | --- | --- |
-| Rust sources, types, module boundaries, NSH state, async work, and errors | `reference/rust/core.md` |
-| Agent adapters, process discovery, log decoding, tailing, and child processes | `reference/rust/adapters.md` |
-| Filesystem, database, platform behavior, permissions, privacy, and telemetry | `reference/rust/data-security.md` |
-| Logging, performance, dependencies, manifests, builds, and configuration | `reference/rust/operations.md` |
-| Adding, changing, or deleting tests | `reference/rust/test-code-rule.md` |
+| Adding and changing rust file | `referencse/rust/rust.md` |
+
 
 ## Validation
 

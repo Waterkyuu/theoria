@@ -2,6 +2,7 @@
 
 ## Architecture
 
+- Keep `main.rs` limited to starting the library entrypoint.
 - Keep `lib.rs` as the composition root for state and lifecycle hooks.
 
 ## Naming and Visibility
@@ -41,3 +42,35 @@
   or manual counter.
 - Inside an `impl`, use `Self` in return types, constructors, and struct expressions unless the
   concrete type name is needed for clarity or disambiguation.
+
+## Error Handling
+
+- Use `Option<T>` for expected absence and `Result<T, E>` for operations that can fail.
+- Prefer `?` for error propagation.
+- Do not use `unwrap()` or `expect()` in normal application logic without a clear justification.
+- Never silently discard errors with `let _ = ...`.
+- Use explicit error types and preserve the original error sources.
+- Never determine the error type by matching error message strings.
+
+## Async and Concurrency
+
+- Keep blocking operations and CPU-intensive work off async executor threads.
+- Never hold a synchronous lock across an `.await` point.
+- Keep lock scopes as small as possible.
+- Define an owner, a shutdown mechanism, and an error handling strategy for each background task.
+- Bound the number of tasks, queue sizes, and concurrent requests.
+
+## Dependencies
+
+- Prefer the standard library and existing project dependencies.
+- Do not add a third-party dependency for a simple pure function.
+- Prefer reusing existing dependency declarations in `[workspace.dependencies]`.
+- Avoid enabling unnecessary Cargo features.
+- Do not upgrade dependencies unrelated to the current task without explicit approval.
+
+## Compiler and Clippy
+
+- Never use `#[allow(...)]` to hide an issue that should be fixed.
+- When `#[allow(...)]` is necessary, apply it at the narrowest scope and explain why.
+- Never leave `dbg!()`, `todo!()`, or `unimplemented!()` in production code.
+- Follow the project's existing rustfmt and Clippy configuration.

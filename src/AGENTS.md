@@ -253,4 +253,4 @@ const [dialogVisible, setDialogVisible] = useState(false);
 ### Reference documentation
 
 - Read the official NSH skills in `.agents/skills/nsh/` and `.agents/skills/nsh-design-guides/` for the relevant UI or interop task.
-- Follow `reference/typescript/zod-v4.5.md` if working with Zod schemas.
+- Follow `references/typescript/zod-v4.5.md` if working with Zod schemas.
