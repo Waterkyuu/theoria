@@ -1,9 +1,10 @@
 import { batch, effect, Scroll, signal, Text, View } from "nsh";
+import { Pagination, TextView } from "nsh/base";
 import { Benchmarks } from "theoria-native";
 import { Action, Caption, Header, Heading } from "~/components/ui/controls";
 import { go, refresh, showRun } from "~/stores/desktop";
 import { report } from "~/utils/error";
-import { tr } from "~/utils/i18n";
+import { t } from "nsh/i18n";
 import { useOperation } from "~/hooks/use-benchmark";
 import { AGENTS } from "~/constants/agents";
 import { type Kind, type Status } from "~/types/work";
@@ -48,7 +49,27 @@ type Trial = {
 	/** Execution lifecycle. */
 	phase: string;
 	/** Verdict or latest termination reason. */
-	status: string;
+	status:
+		| "queued"
+		| "preparing"
+		| "running"
+		| "waiting"
+		| "waiting_permission"
+		| "collecting"
+		| "evaluating"
+		| "stopping"
+		| "finished"
+		| "completed"
+		| "failed"
+		| "stopped"
+		| "passed"
+		| "interaction_required"
+		| "cancelled"
+		| "timed_out"
+		| "agent_error"
+		| "environment_error"
+		| "evaluation_error"
+		| "interrupted";
 	/** Only the inspected cell carries full content. */
 	detail: TrialDetail | null;
 };
@@ -66,9 +87,9 @@ type Run = {
 	/** Cancellation is awaiting acknowledgement. */
 	cancelRequested: boolean;
 	/** Frozen workspace permission. */
-	fileAccess: string;
+	fileAccess: "read_only" | "allow_edits";
 	/** Frozen process permission. */
-	commandExecution: string;
+	commandExecution: "allow" | "ask" | "deny";
 	/** Selected cases. */
 	caseCount: number;
 	/** Total cells across all pages. */
@@ -112,10 +133,16 @@ const BenchmarkDetail = (props: {
 		restore = signal(false);
 	const action = useOperation();
 	const refreshPage = () => reload.update((n) => n + 1);
-	const move = (offset: number) =>
+	/**
+	 * Reset trial selection when switching pages. Native pagination starts at one.
+	 *
+	 * @example
+	 * move({ page: 2 })
+	 */
+	const move = (event: { page: number }) =>
 		batch(() => {
 			inspect.set(null);
-			page.update((n) => n + offset);
+			page.set(event.page - 1);
 		});
 
 	effect(() => {
@@ -146,27 +173,20 @@ const BenchmarkDetail = (props: {
 	return (
 		<View class="flex-1">
 			<Header
-				title={tr("Benchmark results", "评测结果")}
+				title={t("results.title")}
 				trailing={
 					<View class="flex-row items-center gap-2">
 						<Action
-							label="Benchmarks"
+							label={t("sidebar.benchmarks")}
 							onPress={() => go({ name: "benchmarks" })}
 						/>
-						<Action label={tr("Refresh", "刷新")} onPress={refreshPage} />
+						<Action label={t("results.refresh")} onPress={refreshPage} />
 					</View>
 				}
 			/>
 			<Scroll class="flex-1">
 				<View class="gap-4 px-10 py-[30px]">
-					<If
-						when={run()}
-						else={
-							<Caption
-								text={tr("Waiting for benchmark results…", "正在等待评测结果…")}
-							/>
-						}
-					>
+					<If when={run()} else={<Caption text={t("results.waiting")} />}>
 						{(data) => (
 							<View class="gap-4">
 								<View class="flex-row flex-wrap items-center gap-2">
@@ -179,7 +199,7 @@ const BenchmarkDetail = (props: {
 											<View class="flex-row gap-2">
 												{data().completionReason === "interrupted" && (
 													<Action
-														label={tr("Resume", "继续未完成的试验")}
+														label={t("results.resume")}
 														disabled={action.busy()}
 														onPress={() =>
 															action.run(
@@ -197,11 +217,8 @@ const BenchmarkDetail = (props: {
 													disabled={action.busy()}
 													label={
 														restore()
-															? tr(
-																	"Restore mount and rerun",
-																	"恢复挂载并重新运行",
-																)
-															: tr("Rerun", "重新运行")
+															? t("results.restore")
+															: t("results.rerun")
 													}
 													onPress={() =>
 														action.run(
@@ -215,7 +232,7 @@ const BenchmarkDetail = (props: {
 									>
 										<Action
 											disabled={action.busy() || data().cancelRequested}
-											label={tr("Stop run", "取消运行")}
+											label={t("results.stop")}
 											onPress={() =>
 												action.run(
 													() => Benchmarks.cancel(props.id),
@@ -229,34 +246,30 @@ const BenchmarkDetail = (props: {
 									</If>
 								</View>
 								<Caption
-									text={
-										"v" +
-										data().versionNumber +
-										" · " +
-										data().status +
-										" · " +
-										data().caseCount +
-										tr(" cases · ", " 个用例 · ") +
-										data().trialCount +
-										tr(" trials · ", " 次试验 · ") +
-										data().fileAccess +
-										" · " +
-										data().commandExecution
-									}
+									text={t("results.summary", {
+										version: data().versionNumber,
+										status: t(`runState.${data().status}`),
+										cases: data().caseCount,
+										trials: data().trialCount,
+										files:
+											data().fileAccess === "allow_edits"
+												? t("evaluation.allowEdits")
+												: t("compose.readOnly"),
+										commands: t(`compose.${data().commandExecution}`),
+									})}
 								/>
 								{data().agents.map((agent) => (
 									<View class="p-3 bg-muted rounded-lg">
 										<Text class="text-sm text-foreground">
 											{AGENTS[agent.kind].name +
 												" · " +
-												(agent.model ?? tr("Default model", "默认模型")) +
+												(agent.model ?? t("results.defaultModel")) +
 												" · " +
-												agent.passed +
-												tr(" passed · ", " 次通过 · ") +
-												agent.finished +
-												"/" +
-												agent.total +
-												tr(" finished", " 已完成")}
+												t("results.progress", {
+													passed: agent.passed,
+													finished: agent.finished,
+													total: agent.total,
+												})}
 										</Text>
 									</View>
 								))}
@@ -277,14 +290,14 @@ const BenchmarkDetail = (props: {
 														" · #" +
 														trial().attempt +
 														" · " +
-														trial().status
+														t(`runState.${trial().status}`)
 													}
 												/>
 												<Action
 													label={
 														inspect() === trial().id
-															? tr("Close", "关闭")
-															: tr("Inspect", "查看")
+															? t("common.close")
+															: t("benchmark.inspect")
 													}
 													onPress={() =>
 														inspect.set(
@@ -302,21 +315,25 @@ const BenchmarkDetail = (props: {
 														<If when={info().metrics}>
 															{(m) => (
 																<Caption
-																	text={
-																		m().durationMs +
-																		" ms · Tokens " +
-																		(m().tokens ?? "—") +
-																		" · " +
-																		m().toolCalls +
-																		tr(" tool calls", " 次工具调用")
-																	}
+																	text={t("results.metrics", {
+																		duration: m().durationMs,
+																		tokens: m().tokens ?? "—",
+																		count: m().toolCalls,
+																	})}
 																/>
 															)}
 														</If>
 														{info().response && (
-															<Text class="text-sm text-foreground">
-																{info().response}
-															</Text>
+															<TextView
+																class="text-sm text-foreground"
+																markdown={info().response ?? ""}
+																selectable
+																options={{
+																	images: false,
+																	links: false,
+																	html: false,
+																}}
+															/>
 														)}
 														{info().report?.checks.map((c) => (
 															<Caption
@@ -324,8 +341,8 @@ const BenchmarkDetail = (props: {
 																	c.kind +
 																	" · " +
 																	(c.passed
-																		? tr("Passed", "通过")
-																		: tr("Failed", "失败")) +
+																		? t("results.passed")
+																		: t("results.failed")) +
 																	" · " +
 																	c.message
 																}
@@ -340,20 +357,18 @@ const BenchmarkDetail = (props: {
 										</View>
 									)}
 								</Each>
-								<View class="flex-row gap-2">
-									{page() > 0 && (
-										<Action
-											label={tr("Previous", "上一页")}
-											onPress={() => move(-1)}
-										/>
-									)}
-									{(page() + 1) * 20 < data().trialCount && (
-										<Action
-											label={tr("Next", "下一页")}
-											onPress={() => move(1)}
-										/>
-									)}
-								</View>
+								<If when={data().trialCount > 20}>
+									<Pagination
+										page={page() + 1}
+										totalPages={Math.ceil(data().trialCount / 20)}
+										accessibilityLabel={t("results.title")}
+										previousAccessibilityLabel={t("common.previous")}
+										nextAccessibilityLabel={t("common.next")}
+										class="gap-2 items-center"
+										itemClass="rounded-md border border-border px-3 py-2 text-sm text-foreground hover:bg-muted selected:bg-muted disabled:opacity-40"
+										onChange={move}
+									/>
+								</If>
 							</View>
 						)}
 					</If>
