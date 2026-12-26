@@ -13,13 +13,15 @@ environment data as sensitive.
 
 - Declare Rust modules inline in `src/lib.rs` alongside native module registration and runtime ownership.
   Do not add `mod.rs` files.
-- Keep service composition and NSH API definitions in `src/bridge/`. Expose localized, safe
-  errors to the TSX frontend. Keep UI state in the frontend.
-- Pass typed inputs from screens to `src/services/`. Put rules and entities in `src/domain/`.
+- Compose native services in `src/config/` and define NSH APIs in `src/handlers/`.
+  Expose typed payloads from `src/dto/` and localized, safe errors from `src/errors/`.
+  Keep UI state in the frontend.
+- Pass typed inputs from screens to `src/services/`. Put rules and entities in `src/models/domain/`.
   Domain logic and services must remain testable independently of the window system.
-- Keep agent integrations in `src/adapters/` and operating-system differences in `src/platform/`.
-- Use `src/repositories/` for persistence, `src/models/` for table definitions, and `src/db/`
-  for connections and schema migrations. Keep database access off the NSH engine thread.
+- Keep provider formats, command protocols and activity parsers in `src/libs/`.
+  Put configuration watchers in `src/config/` and platform-specific helpers in `src/utils/`.
+- Use `src/repositories/` for persistence, the other `src/models/` modules for table definitions,
+  and `src/db/` for connections and schema migrations. Keep database access off the NSH engine thread.
 - Preserve module boundaries without introducing empty layers. Keep developer tooling under
   `.codex/` independent of application builds and runtime dependencies.
 

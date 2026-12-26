@@ -40,7 +40,7 @@ describe("review_agents_before_commit", () => {
 	});
 
 	it("loads the Rust review instructions for staged desktop code", () => {
-		stage("ext/theoria-native/src/bridge/desktop.rs");
+		stage("ext/theoria-native/src/handlers/desktop.rs");
 		stage("Cargo.toml");
 		const result = runHook("git commit -m 'feat: desktop'");
 		const output = result.hookSpecificOutput;
