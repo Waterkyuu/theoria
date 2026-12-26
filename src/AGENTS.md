@@ -16,6 +16,7 @@ src/
 │       └── components/   # Components used only by this page
 ├── components/           # Business components shared across pages
 │   └── ui/               # Shared native controls
+├── locales/              # NSH translation catalogs
 ├── types/                # Shared type declarations
 ├── constants/            # Shared static data
 ├── queries/              # Query Core keys, native reads and cache policies
@@ -161,7 +162,8 @@ up subscriptions with the owner that created them.
 
 ### i18n
 
-1. Do not hardcode any user-visible text. Use `t` from `nsh/i18n` with matching keys in `locales/en.json` and `locales/zh-CN.json`. Use named placeholders such as `%{name}` for dynamic values.
+1. Do not hardcode any user-visible text. Use `t` from `nsh/i18n` with matching keys in `src/locales/en.json` and `src/locales/zh-CN.json`. Use named placeholders such as `%{name}` for dynamic values.
+2. The root `locales` symlink lets NSH discover the source catalogs beside `nsh.json`.
 
 ### Constants
 

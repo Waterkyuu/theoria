@@ -5,11 +5,11 @@
 	"scripts": {
 		"dev": "nsh run",
 		"typecheck": "nsh check",
-		"check": "bun lint src && bun fmt --check src locales && nsh check",
+		"check": "bun lint src && bun fmt --check src && nsh check",
 		"test": "nsh test",
 		"build": "nsh build --release",
 		"package": "nsh package",
-		"format": "bun fmt src locales"
+		"format": "bun fmt src"
 	},
 	"dependencies": {
 		"@tanstack/query-core": "5.108.10"
