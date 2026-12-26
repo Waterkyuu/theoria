@@ -39,6 +39,19 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.5.0"
+
+      - name: Install locked frontend dependencies for each revision
+        run: |
+          for checkout in baseline current; do
+            if [ -f "$checkout/bun.lock" ]; then
+              (cd "$checkout" && bun install --frozen-lockfile)
+            fi
+          done
+
       - name: Set up Native Shell
         uses: native-shell/setup-nsh@v1
         with:

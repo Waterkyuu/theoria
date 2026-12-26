@@ -10,5 +10,8 @@
 		"build": "nsh build --release",
 		"package": "nsh package",
 		"format": "bun fmt src"
+	},
+	"dependencies": {
+		"@tanstack/query-core": "5.108.10"
 	}
 }
