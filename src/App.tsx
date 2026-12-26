@@ -1,3 +1,4 @@
+import "~/i18n/index";
 import { host, mount, resource, Text, View } from "nsh";
 import { Window } from "nsh/desktop";
 import { Desktop } from "theoria-native";
