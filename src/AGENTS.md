@@ -62,8 +62,8 @@ typeof xxx === "string" || typeof xxx === "function";
 
 ### TypeScript
 
-Use lowercase kebab-case for all TypeScript and TSX filenames, including the entry
-module and tests. For example, use `work-results.tsx`, `benchmark-types.ts` and
+Keep the NSH entry file named `App.tsx`. Use lowercase kebab-case for all other
+TypeScript and TSX filenames, including tests. For example, use `work-results.tsx`, `benchmark-types.ts` and
 `work-results.test.tsx`. Keep component identifiers in PascalCase.
 
 1. Do not use `any` to bypass type checking. If absolutely necessary, use `unknown` and add a comment marking the risk.

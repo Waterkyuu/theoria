@@ -9,4 +9,4 @@ trailingComma = "all"
 [lint.rules]
 "no-dupe-keys" = "error"
 "typescript/no-explicit-any" = "error"
-"unicorn/filename-case" = "error"
+"unicorn/filename-case" = ["error", { ignore = ['^App\.tsx$'] }]

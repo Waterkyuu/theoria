@@ -3,7 +3,7 @@
 	"id": "com.theoria.desktop",
 	"version": "0.1.0",
 	"build": 1,
-	"entry": "src/app.tsx",
+	"entry": "src/App.tsx",
 	"theme": "src/theme.json",
 	"icon": "assets/icons/icon.png",
 	"capabilities": {
