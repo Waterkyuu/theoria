@@ -4,11 +4,11 @@ import { computed, Scroll, signal, Text, View, windowSize } from "nsh";
 import { Button, ResizablePanel, ResizablePanelGroup } from "nsh/base";
 import { Icon } from "nsh-icon";
 import { Columns3 } from "nsh-icon-lucide";
-import { Header } from "../../components/ui/controls";
-import { tr } from "../../utils/i18n";
-import { Environment } from "../../components/work-controls";
-import { useAgentMenu } from "../../hooks/use-agent-menu";
-import { type Agent } from "../../types/work";
+import { Header } from "~/components/ui/controls";
+import { tr } from "~/utils/i18n";
+import { Environment } from "~/components/work-controls";
+import { useAgentMenu } from "~/hooks/use-agent-menu";
+import { type Agent } from "~/types/work";
 import { Summary, Transcript } from "./components/task-comparison";
 import { FollowUp } from "./components/follow-up";
 

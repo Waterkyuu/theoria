@@ -5,15 +5,15 @@ import { Button, Input } from "nsh/base";
 import { Icon } from "nsh-icon";
 import { ChevronDown, CircleCheck, Puzzle, ShieldCheck } from "nsh-icon-lucide";
 import { Work } from "theoria-native";
-import { go, refresh, Workspaces, workspace } from "../../stores/desktop";
-import { Header } from "../../components/ui/controls";
-import { report } from "../../utils/error";
-import { tr } from "../../utils/i18n";
-import { AgentList, Environment, Send } from "../../components/work-controls";
-import { useAgentMenu } from "../../hooks/use-agent-menu";
-import { AGENTS } from "../../constants/agents";
-import { toggle } from "../../utils/selection";
-import { type Kind } from "../../types/work";
+import { go, refresh, Workspaces, workspace } from "~/stores/desktop";
+import { Header } from "~/components/ui/controls";
+import { report } from "~/utils/error";
+import { tr } from "~/utils/i18n";
+import { AgentList, Environment, Send } from "~/components/work-controls";
+import { useAgentMenu } from "~/hooks/use-agent-menu";
+import { AGENTS } from "~/constants/agents";
+import { toggle } from "~/utils/selection";
+import { type Kind } from "~/types/work";
 import { Permission } from "./components/permission";
 
 /**

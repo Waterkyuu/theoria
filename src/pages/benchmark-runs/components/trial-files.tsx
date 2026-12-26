@@ -1,8 +1,8 @@
 import { signal, Text, View } from "nsh";
 import { Benchmarks } from "theoria-native";
-import { Action, Caption } from "../../../components/ui/controls";
-import { tr } from "../../../utils/i18n";
-import { useOperation } from "../../../hooks/use-benchmark";
+import { Action, Caption } from "~/components/ui/controls";
+import { tr } from "~/utils/i18n";
+import { useOperation } from "~/hooks/use-benchmark";
 
 type Artifact = {
 	/** Path relative to the trial workspace. */

@@ -3,13 +3,13 @@ import { Button, Input, Popover } from "nsh/base";
 import { Icon } from "nsh-icon";
 import { ChevronDown } from "nsh-icon-lucide";
 import { Work } from "theoria-native";
-import { Caption } from "../../../components/ui/controls";
-import { refresh } from "../../../stores/desktop";
-import { report } from "../../../utils/error";
-import { tr } from "../../../utils/i18n";
-import { Send } from "../../../components/work-controls";
-import { AGENTS } from "../../../constants/agents";
-import { type Agent, type Task } from "../../../types/work";
+import { Caption } from "~/components/ui/controls";
+import { refresh } from "~/stores/desktop";
+import { report } from "~/utils/error";
+import { tr } from "~/utils/i18n";
+import { Send } from "~/components/work-controls";
+import { AGENTS } from "~/constants/agents";
+import { type Agent, type Task } from "~/types/work";
 
 /**
  * Offer only sessions the execution service can resume. An empty recipient list

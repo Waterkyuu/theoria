@@ -1,12 +1,12 @@
 import { batch, effect, Scroll, signal, Text, View } from "nsh";
 import { Benchmarks } from "theoria-native";
-import { Action, Caption, Header, Heading } from "../../components/ui/controls";
-import { go, refresh, showRun } from "../../stores/desktop";
-import { report } from "../../utils/error";
-import { tr } from "../../utils/i18n";
-import { useOperation } from "../../hooks/use-benchmark";
-import { AGENTS } from "../../constants/agents";
-import { type Kind, type Status } from "../../types/work";
+import { Action, Caption, Header, Heading } from "~/components/ui/controls";
+import { go, refresh, showRun } from "~/stores/desktop";
+import { report } from "~/utils/error";
+import { tr } from "~/utils/i18n";
+import { useOperation } from "~/hooks/use-benchmark";
+import { AGENTS } from "~/constants/agents";
+import { type Kind, type Status } from "~/types/work";
 import { TrialFiles } from "./components/trial-files";
 
 type TrialDetail = {

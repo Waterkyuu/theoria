@@ -9,12 +9,12 @@ import {
 	Square,
 } from "nsh-icon-lucide";
 import { Work } from "theoria-native";
-import { Caption } from "../../../components/ui/controls";
-import { refresh } from "../../../stores/desktop";
-import { report } from "../../../utils/error";
-import { tr } from "../../../utils/i18n";
-import { AGENTS } from "../../../constants/agents";
-import { type Agent, type Status, type Task } from "../../../types/work";
+import { Caption } from "~/components/ui/controls";
+import { refresh } from "~/stores/desktop";
+import { report } from "~/utils/error";
+import { tr } from "~/utils/i18n";
+import { AGENTS } from "~/constants/agents";
+import { type Agent, type Status, type Task } from "~/types/work";
 
 type TranscriptProps = {
 	/** Session shown in this independent panel. */
