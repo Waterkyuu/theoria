@@ -96,6 +96,12 @@ type Draft = {
 	/** Missing publication requirements. */
 	issues: Issue[];
 };
+type DraftSummary = Pick<Draft, "id" | "revision"> &
+	Pick<Document, "name"> & {
+		/** Editable case count. */
+		caseCount: number;
+	};
+
 type Summary = Pick<Document, "name" | "description"> & {
 	/** Published benchmark key. */
 	id: string;
@@ -169,6 +175,7 @@ export type {
 	Detail,
 	Document,
 	Draft,
+	DraftSummary,
 	Issue,
 	Navigate,
 	Screen,
