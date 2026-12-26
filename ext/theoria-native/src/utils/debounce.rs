@@ -13,6 +13,7 @@ pub(crate) struct DebouncerStopped;
 /// Non-blocking handle used by event producers.
 #[derive(Clone)]
 pub(crate) struct DebounceTrigger {
+    /// Coalesces filesystem bursts in one bounded slot.
     sender: SyncSender<DebounceMessage>,
 }
 
@@ -28,7 +29,9 @@ impl DebounceTrigger {
 
 /// Owns the debounce worker and joins it on drop.
 pub(crate) struct EventDebouncer {
+    /// Requests shutdown even if the watcher retains a trigger.
     shutdown_sender: SyncSender<DebounceMessage>,
+    /// Joined before the owner releases the watched state.
     worker: Option<JoinHandle<()>>,
 }
 
@@ -43,7 +46,9 @@ impl EventDebouncer {
         };
         let worker = thread::Builder::new()
             .name("event-debouncer".to_string())
-            .spawn(move || run_debounce_worker(receiver, on_batch))?;
+            .spawn(move || {
+                run_debounce_worker_with_policy(receiver, QUIET_PERIOD, MAXIMUM_DELAY, on_batch)
+            })?;
 
         Ok((
             Self {
@@ -57,9 +62,19 @@ impl EventDebouncer {
 
 impl Drop for EventDebouncer {
     fn drop(&mut self) {
-        let _ = self.shutdown_sender.send(DebounceMessage::Shutdown);
-        if let Some(worker) = self.worker.take() {
-            let _ = worker.join();
+        if self
+            .shutdown_sender
+            .send(DebounceMessage::Shutdown)
+            .is_err()
+        {
+            eprintln!("Event debouncer stopped before shutdown");
+        }
+        if self
+            .worker
+            .take()
+            .is_some_and(|worker| worker.join().is_err())
+        {
+            eprintln!("Event debouncer worker panicked");
         }
     }
 }
@@ -68,10 +83,6 @@ impl Drop for EventDebouncer {
 enum DebounceMessage {
     Changed,
     Shutdown,
-}
-
-fn run_debounce_worker(receiver: Receiver<DebounceMessage>, on_batch: impl FnMut()) {
-    run_debounce_worker_with_policy(receiver, QUIET_PERIOD, MAXIMUM_DELAY, on_batch);
 }
 
 fn run_debounce_worker_with_policy(
@@ -129,8 +140,8 @@ fn remaining_wait(
 #[cfg(test)]
 mod tests {
     use super::{
-        remaining_wait, run_debounce_worker_with_policy, DebounceMessage, MAXIMUM_DELAY,
-        QUIET_PERIOD,
+        DebounceMessage, MAXIMUM_DELAY, QUIET_PERIOD, remaining_wait,
+        run_debounce_worker_with_policy,
     };
     use std::sync::mpsc;
     use std::thread;
@@ -156,9 +167,11 @@ mod tests {
         callback_receiver
             .recv_timeout(Duration::from_millis(200))
             .expect("queued changes should produce a callback");
-        assert!(callback_receiver
-            .recv_timeout(Duration::from_millis(30))
-            .is_err());
+        assert!(
+            callback_receiver
+                .recv_timeout(Duration::from_millis(30))
+                .is_err()
+        );
 
         message_sender.send(DebounceMessage::Shutdown).unwrap();
         worker.join().unwrap();
