@@ -1,5 +1,5 @@
-use crate::domain::agent_kind::AgentKind;
-use crate::domain::task::{
+use crate::models::domain::agent_kind::AgentKind;
+use crate::models::domain::task::{
     Task, TaskAgent, TaskAgentResult, TaskAgentTurn, TaskDetail, TaskKind, TaskPermissions,
     TaskSkill, TaskStatus,
 };
@@ -8,8 +8,9 @@ use sea_orm::sea_query::{Expr, OnConflict};
 use sea_orm::{
     ActiveModelTrait,
     ActiveValue::{NotSet, Set},
-    ColumnTrait, DatabaseConnection, DatabaseTransaction, DbErr, EntityTrait, QueryFilter,
-    QueryOrder, QuerySelect, SqliteTransactionMode, TransactionOptions, TransactionTrait,
+    ColumnTrait, DatabaseConnection, DatabaseTransaction, DbErr, EntityTrait, PaginatorTrait,
+    QueryFilter, QueryOrder, QuerySelect, SqliteTransactionMode, TransactionOptions,
+    TransactionTrait,
 };
 
 /// SQLite persistence boundary for Tasks and execution snapshots.
@@ -76,8 +77,8 @@ impl TaskRepository {
         }
         permissions::ActiveModel {
             task_id: Set(detail.task.id.clone()),
-            file_access: Set(detail.permissions.file_access.clone()),
-            command_execution: Set(detail.permissions.command_execution.clone()),
+            file_access: Set(detail.permissions.file_access.as_str().to_owned()),
+            command_execution: Set(detail.permissions.command_execution.as_str().to_owned()),
             created_at_ms: Set(detail.task.created_at_ms),
         }
         .insert(&transaction)
@@ -98,28 +99,72 @@ impl TaskRepository {
         Ok(detail)
     }
 
-    /// Moves a prepared Task and all prepared Agent rows into Running atomically.
+    /// A process restart abandons in-flight workers but preserves saved answers and waiting sessions.
+    pub(crate) async fn recover_interrupted(&self, now: i64) -> Result<(), DbErr> {
+        let transaction = self
+            .database
+            .begin_with_options(TransactionOptions {
+                sqlite_transaction_mode: Some(SqliteTransactionMode::Immediate),
+                ..TransactionOptions::default()
+            })
+            .await?;
+        let ids = task::Entity::find()
+            .select_only()
+            .column(task::Column::Id)
+            .filter(task::Column::Kind.eq("work"))
+            .filter(task::Column::Status.is_in(["preparing", "running"]))
+            .into_tuple::<String>()
+            .all(&transaction)
+            .await?;
+        for task_id in ids {
+            agent::Entity::update_many()
+                .col_expr(agent::Column::Status, Expr::value("failed"))
+                .col_expr(agent::Column::UpdatedAtMs, Expr::value(now))
+                .filter(agent::Column::TaskId.eq(&task_id))
+                .filter(agent::Column::Status.is_in(["preparing", "running"]))
+                .exec(&transaction)
+                .await?;
+            Self::refresh_in(&transaction, &task_id, now).await?;
+        }
+        transaction.commit().await
+    }
+
+    /// Claim one prepared task. Only the caller whose conditional update succeeds may spawn workers.
     pub(crate) async fn mark_running(
         &self,
         task_id: &str,
         updated_at_ms: i64,
-    ) -> Result<(), DbErr> {
+    ) -> Result<bool, DbErr> {
         let transaction = self.database.begin().await?;
-        task::Entity::update_many()
+        let claim = task::Entity::update_many()
             .col_expr(task::Column::Status, Expr::value("running"))
             .col_expr(task::Column::UpdatedAtMs, Expr::value(updated_at_ms))
             .filter(task::Column::Id.eq(task_id))
+            .filter(task::Column::Kind.eq("work"))
             .filter(task::Column::Status.eq("preparing"))
             .exec(&transaction)
             .await?;
-        agent::Entity::update_many()
+        if claim.rows_affected != 1 {
+            transaction.rollback().await?;
+            return Ok(false);
+        }
+        let agents = agent::Entity::update_many()
             .col_expr(agent::Column::Status, Expr::value("running"))
             .col_expr(agent::Column::UpdatedAtMs, Expr::value(updated_at_ms))
             .filter(agent::Column::TaskId.eq(task_id))
             .filter(agent::Column::Status.eq("preparing"))
             .exec(&transaction)
             .await?;
-        transaction.commit().await
+        let expected = agent::Entity::find()
+            .filter(agent::Column::TaskId.eq(task_id))
+            .count(&transaction)
+            .await?;
+        if expected == 0 || agents.rows_affected != expected {
+            transaction.rollback().await?;
+            return Ok(false);
+        }
+        transaction.commit().await?;
+        Ok(true)
     }
 
     /// Atomically reopens one terminal Task and the selected resumable Agent sessions.
@@ -227,16 +272,20 @@ impl TaskRepository {
             ));
         }
         let transaction = self.database.begin().await?;
-        agent::Entity::update_many()
+        let updated = agent::Entity::update_many()
             .col_expr(
                 agent::Column::Status,
                 Expr::value(result.final_status.as_str()),
             )
             .col_expr(agent::Column::UpdatedAtMs, Expr::value(updated_at_ms))
             .filter(agent::Column::Id.eq(&result.task_agent_id))
+            .filter(agent::Column::Status.is_in(["preparing", "running", "waiting"]))
             .exec(&transaction)
             .await?;
-        upsert_agent_result(&transaction, &result, updated_at_ms).await?;
+        // A stop racing the worker cannot overwrite an already committed answer.
+        if updated.rows_affected == 1 {
+            upsert_agent_result(&transaction, &result, updated_at_ms).await?;
+        }
         transaction.commit().await
     }
 
@@ -330,12 +379,29 @@ impl TaskRepository {
         task_id: &str,
         updated_at_ms: i64,
     ) -> Result<TaskStatus, DbErr> {
+        let transaction = self
+            .database
+            .begin_with_options(TransactionOptions {
+                sqlite_transaction_mode: Some(SqliteTransactionMode::Immediate),
+                ..TransactionOptions::default()
+            })
+            .await?;
+        let status = Self::refresh_in(&transaction, task_id, updated_at_ms).await?;
+        transaction.commit().await?;
+        Ok(status)
+    }
+
+    async fn refresh_in(
+        transaction: &DatabaseTransaction,
+        task_id: &str,
+        updated_at_ms: i64,
+    ) -> Result<TaskStatus, DbErr> {
         let statuses = agent::Entity::find()
             .select_only()
             .column(agent::Column::Status)
             .filter(agent::Column::TaskId.eq(task_id))
             .into_tuple::<String>()
-            .all(&self.database)
+            .all(transaction)
             .await?
             .into_iter()
             .map(|status| {
@@ -343,27 +409,13 @@ impl TaskRepository {
                     .ok_or_else(|| DbErr::Custom("Task Agent status is invalid".to_string()))
             })
             .collect::<Result<Vec<_>, _>>()?;
-        if statuses.is_empty() {
-            return Err(DbErr::Custom("Task has no Agent Executions".to_string()));
-        }
-        let status = if statuses.contains(&TaskStatus::Running) {
-            TaskStatus::Running
-        } else if statuses.contains(&TaskStatus::Preparing) {
-            TaskStatus::Preparing
-        } else if statuses.contains(&TaskStatus::Waiting) {
-            TaskStatus::Waiting
-        } else if statuses.contains(&TaskStatus::Failed) {
-            TaskStatus::Failed
-        } else if statuses.contains(&TaskStatus::Stopped) {
-            TaskStatus::Stopped
-        } else {
-            TaskStatus::Completed
-        };
+        let status = TaskStatus::aggregate(&statuses)
+            .ok_or_else(|| DbErr::Custom("Task has no Agent Executions".to_string()))?;
         task::Entity::update_many()
             .col_expr(task::Column::Status, Expr::value(status.as_str()))
             .col_expr(task::Column::UpdatedAtMs, Expr::value(updated_at_ms))
             .filter(task::Column::Id.eq(task_id))
-            .exec(&self.database)
+            .exec(transaction)
             .await?;
         Ok(status)
     }
@@ -470,11 +522,10 @@ impl TaskRepository {
         let permissions = permissions::Entity::find_by_id(task_id)
             .one(&self.database)
             .await?
-            .map(|model| TaskPermissions {
-                file_access: model.file_access,
-                command_execution: model.command_execution,
-            })
             .ok_or_else(|| DbErr::Custom("Task permissions are missing".to_string()))?;
+        let permissions =
+            TaskPermissions::parse(&permissions.file_access, &permissions.command_execution)
+                .ok_or_else(|| DbErr::Custom("Invalid task permissions".to_string()))?;
         let skills = skill::Entity::find()
             .filter(skill::Column::TaskId.eq(task_id))
             .order_by_asc(skill::Column::FolderName)
@@ -653,7 +704,7 @@ mod tests {
     use super::TaskRepository;
     use crate::db::connection::connect_sqlite;
     use crate::db::migration::Migrator;
-    use crate::domain::task::{TaskAgentResult, TaskStatus};
+    use crate::models::domain::task::{TaskAgentResult, TaskStatus};
     use sea_orm::ConnectionTrait;
     use sea_orm_migration::MigratorTrait;
     use std::sync::atomic::{AtomicU64, Ordering};
@@ -839,10 +890,12 @@ mod tests {
                 .set_task_status("task-1", TaskStatus::Completed, 210)
                 .await
                 .expect("task should complete");
-            assert!(repository
-                .begin_agent_turns("task-1", &["agent-1".to_string()], 220)
-                .await
-                .expect("turn should begin"));
+            assert!(
+                repository
+                    .begin_agent_turns("task-1", &["agent-1".to_string()], 220)
+                    .await
+                    .expect("turn should begin")
+            );
             let resumed = repository
                 .get("task-1")
                 .await

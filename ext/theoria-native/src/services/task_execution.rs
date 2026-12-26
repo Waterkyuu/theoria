@@ -1,18 +1,19 @@
-use crate::adapters::agent::AgentExecutionConfig;
-use crate::adapters::agent::{AgentSessionRunOutput, AgentTurnOutcome};
-use crate::adapters::claude::ClaudeRuntimeSettingsCache;
-use crate::adapters::codex::CodexRuntimeDefaultsCache;
-use crate::domain::agent_run::{AgentRunMetrics, AgentRunOutput, TokenUsage, ToolCallMetric};
-use crate::domain::task::{TaskAgent, TaskAgentResult, TaskDetail, TaskStatus};
-use crate::error::{AppError, DisplayError};
+use crate::errors::{AppError, DisplayError};
+use crate::libs::agent::AgentExecutionConfig;
+use crate::libs::agent::{AgentSessionRunOutput, AgentTurnOutcome};
+use crate::models::domain::agent_run::{
+    AgentRunMetrics, AgentRunOutput, TokenUsage, ToolCallMetric,
+};
+use crate::models::domain::task::{TaskAgent, TaskAgentResult, TaskDetail, TaskStatus};
+use crate::now_ms;
 use crate::repositories::task::TaskRepository;
-use crate::services::agent_runtime::{run_agent_turn, AgentRuntimeCaches};
+use crate::services::agent_runtime::AgentRuntime;
 use crate::services::result::{CollectedChanges, ResultCollector};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 const STOP_WAIT_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -27,6 +28,8 @@ pub(crate) struct TaskExecutionService {
     app_data_directory: PathBuf,
     /// Cancellation tokens for currently running Task Agents.
     active_executions: ActiveExecutions,
+    /// Run up to one full six-agent comparison across all Work tasks at once.
+    slots: Arc<tokio::sync::Semaphore>,
 }
 
 /// Identifies one owned worker and the cancellation signal used by Stop.
@@ -51,36 +54,23 @@ impl TaskExecutionService {
             result_collector,
             app_data_directory,
             active_executions: ActiveExecutions::default(),
+            slots: Arc::new(tokio::sync::Semaphore::new(6)),
         }
     }
 
     /// Stops one active or waiting Agent while leaving sibling Executions unchanged.
-    pub(crate) async fn stop_agent(&self, task_agent_id: &str) -> Result<TaskDetail, AppError> {
+    pub(crate) async fn stop_agent(&self, task_agent_id: &str) -> Result<(), AppError> {
         let task_id = self
             .repository
             .task_id_for_agent(task_agent_id)
             .await
-            .map_err(|_| AppError::TaskDatabaseFailed)?
+            .map_err(|error| AppError::TaskDatabaseFailed.with_source(error))?
             .ok_or(AppError::TaskNotFound)?;
-        let detail = self
-            .repository
-            .get(&task_id)
-            .await
-            .map_err(|_| AppError::TaskDatabaseFailed)?
-            .ok_or(AppError::TaskNotFound)?;
-        let agent = detail
-            .agents
-            .iter()
-            .find(|agent| agent.id == task_agent_id)
-            .ok_or(AppError::TaskNotFound)?;
-        if matches!(
-            agent.status,
-            TaskStatus::Completed | TaskStatus::Failed | TaskStatus::Stopped
-        ) {
-            return Ok(detail);
+        // An active worker owns its terminal write and persists any changes before reporting stopped.
+        if self.active_executions.stop(task_agent_id) {
+            return Ok(());
         }
-        self.active_executions.stop(task_agent_id);
-        let updated_at_ms = current_time_ms()?;
+        let updated_at_ms = now_ms()?;
         self.repository
             .finish_agent(
                 TaskAgentResult {
@@ -93,16 +83,12 @@ impl TaskExecutionService {
                 updated_at_ms,
             )
             .await
-            .map_err(|_| AppError::TaskDatabaseFailed)?;
+            .map_err(|error| AppError::TaskDatabaseFailed.with_source(error))?;
         self.repository
             .refresh_task_status(&task_id, updated_at_ms)
             .await
-            .map_err(|_| AppError::TaskDatabaseFailed)?;
-        self.repository
-            .get(&task_id)
-            .await
-            .map_err(|_| AppError::TaskDatabaseFailed)?
-            .ok_or(AppError::TaskNotFound)
+            .map_err(|error| AppError::TaskDatabaseFailed.with_source(error))?;
+        Ok(())
     }
 
     /// Stops every active Agent and waits until no child process can write into Task files.
@@ -111,7 +97,7 @@ impl TaskExecutionService {
             .repository
             .get(task_id)
             .await
-            .map_err(|_| AppError::TaskDatabaseFailed)?
+            .map_err(|error| AppError::TaskDatabaseFailed.with_source(error))?
         else {
             return Ok(());
         };
@@ -133,9 +119,9 @@ impl TaskExecutionService {
             .repository
             .get(task_id)
             .await
-            .map_err(|_| AppError::TaskDatabaseFailed)?
+            .map_err(|error| AppError::TaskDatabaseFailed.with_source(error))?
             .ok_or(AppError::TaskNotFound)?;
-        let updated_at_ms = current_time_ms()?;
+        let updated_at_ms = now_ms()?;
         for agent in refreshed.agents.iter().filter(|agent| {
             matches!(
                 agent.status,
@@ -154,91 +140,29 @@ impl TaskExecutionService {
                     updated_at_ms,
                 )
                 .await
-                .map_err(|_| AppError::TaskDatabaseFailed)?;
+                .map_err(|error| AppError::TaskDatabaseFailed.with_source(error))?;
         }
         self.repository
             .refresh_task_status(task_id, updated_at_ms)
             .await
-            .map_err(|_| AppError::TaskDatabaseFailed)?;
+            .map_err(|error| AppError::TaskDatabaseFailed.with_source(error))?;
         Ok(())
     }
 
-    /// Runs all prepared Agents concurrently and restores the completed Task view.
-    pub(crate) async fn run(
-        &self,
-        task_id: &str,
-        codex_cache: CodexRuntimeDefaultsCache,
-        claude_cache: ClaudeRuntimeSettingsCache,
-    ) -> Result<TaskDetail, AppError> {
-        let detail = self
+    /// Claims the initial task before starting any process.
+    pub(crate) async fn run(&self, task_id: &str, runtime: AgentRuntime) -> Result<(), AppError> {
+        let mut detail = self.load_task(task_id).await?;
+        if !self
             .repository
-            .get(task_id)
+            .mark_running(task_id, now_ms()?)
             .await
-            .map_err(|_| AppError::TaskDatabaseFailed)?
-            .ok_or(AppError::TaskNotFound)?;
-        if detail.task.status != TaskStatus::Preparing
-            || detail
-                .agents
-                .iter()
-                .any(|agent| agent.status != TaskStatus::Preparing)
+            .map_err(|error| AppError::TaskDatabaseFailed.with_source(error))?
         {
             return Err(AppError::InvalidTask);
         }
-        validate_frozen_paths(&detail)?;
-        self.repository
-            .mark_running(task_id, current_time_ms()?)
-            .await
-            .map_err(|_| AppError::TaskDatabaseFailed)?;
-        let mut executions = Vec::with_capacity(detail.agents.len());
-        for agent in detail.agents.clone() {
-            let prompt = detail.prompt.clone();
-            let execution_directory = self.app_data_directory.join(&agent.execution_relative_path);
-            let model_snapshot = agent.model_snapshot.clone();
-            let mode_snapshot = agent.mode_snapshot.clone();
-            let file_access = detail.permissions.file_access.clone();
-            let command_execution = detail.permissions.command_execution.clone();
-            let codex_cache = codex_cache.clone();
-            let claude_cache = claude_cache.clone();
-            let cancellation = self.active_executions.register(&agent.id);
-            let runner_cancellation = cancellation.clone();
-            let handle = tokio::task::spawn_blocking(move || {
-                run_agent_turn(
-                    agent.agent_kind,
-                    &prompt,
-                    &execution_directory,
-                    AgentExecutionConfig {
-                        model: model_snapshot.as_deref(),
-                        mode: mode_snapshot.as_deref(),
-                        file_access: Some(&file_access),
-                        command_execution: Some(&command_execution),
-                    },
-                    AgentRuntimeCaches {
-                        codex: codex_cache,
-                        claude: claude_cache,
-                    },
-                    None,
-                    &runner_cancellation,
-                )
-            });
-            executions.push(PendingExecution {
-                agent,
-                cancellation,
-                handle,
-            });
-        }
-        let final_statuses = self
-            .collect_executions(&detail, &detail.prompt, executions)
-            .await?;
-        let task_status = aggregate_status(&final_statuses);
-        self.repository
-            .set_task_status(task_id, task_status, current_time_ms()?)
-            .await
-            .map_err(|_| AppError::TaskDatabaseFailed)?;
-        self.repository
-            .get(task_id)
-            .await
-            .map_err(|_| AppError::TaskDatabaseFailed)?
-            .ok_or(AppError::TaskNotFound)
+        let prompt = std::mem::take(&mut detail.prompt);
+        let agents = std::mem::take(&mut detail.agents);
+        self.run_turn(&detail, &prompt, agents, runtime).await
     }
 
     /// Sends one follow-up message to all or selected resumable Agent sessions.
@@ -247,17 +171,10 @@ impl TaskExecutionService {
         task_id: &str,
         prompt: &str,
         task_agent_ids: &[String],
-        codex_cache: CodexRuntimeDefaultsCache,
-        claude_cache: ClaudeRuntimeSettingsCache,
-    ) -> Result<TaskDetail, AppError> {
+        runtime: AgentRuntime,
+    ) -> Result<(), AppError> {
         let prompt = validate_follow_up(prompt)?;
-        let detail = self
-            .repository
-            .get(task_id)
-            .await
-            .map_err(|_| AppError::TaskDatabaseFailed)?
-            .ok_or(AppError::TaskNotFound)?;
-        validate_frozen_paths(&detail)?;
+        let detail = self.load_task(task_id).await?;
         let agents = select_resumable_agents(&detail, task_agent_ids)?;
         let selected_ids = agents
             .iter()
@@ -265,44 +182,77 @@ impl TaskExecutionService {
             .collect::<Vec<_>>();
         if !self
             .repository
-            .begin_agent_turns(task_id, &selected_ids, current_time_ms()?)
+            .begin_agent_turns(task_id, &selected_ids, now_ms()?)
             .await
-            .map_err(|_| AppError::TaskDatabaseFailed)?
+            .map_err(|error| AppError::TaskDatabaseFailed.with_source(error))?
         {
             return Err(AppError::InvalidTask);
         }
+        self.run_turn(&detail, &prompt, agents, runtime).await
+    }
 
+    async fn load_task(&self, task_id: &str) -> Result<TaskDetail, AppError> {
+        let detail = self
+            .repository
+            .get(task_id)
+            .await
+            .map_err(|error| AppError::TaskDatabaseFailed.with_source(error))?
+            .ok_or(AppError::TaskNotFound)?;
+        validate_frozen_paths(&detail)?;
+        Ok(detail)
+    }
+
+    async fn run_turn(
+        &self,
+        detail: &TaskDetail,
+        prompt: &str,
+        agents: Vec<TaskAgent>,
+        runtime: AgentRuntime,
+    ) -> Result<(), AppError> {
         let mut executions = Vec::with_capacity(agents.len());
         for agent in agents {
-            let execution_directory = self.app_data_directory.join(&agent.execution_relative_path);
-            let model_snapshot = agent.model_snapshot.clone();
-            let mode_snapshot = agent.mode_snapshot.clone();
-            let session_id = agent.session_id.clone();
-            let file_access = detail.permissions.file_access.clone();
-            let command_execution = detail.permissions.command_execution.clone();
-            let prompt = prompt.clone();
-            let codex_cache = codex_cache.clone();
-            let claude_cache = claude_cache.clone();
+            let location = self.app_data_directory.join(&agent.execution_relative_path);
+            let prompt = prompt.to_owned();
+            let permissions = detail.permissions;
+            let runtime = runtime.clone();
             let cancellation = self.active_executions.register(&agent.id);
-            let runner_cancellation = cancellation.clone();
-            let handle = tokio::task::spawn_blocking(move || {
-                run_agent_turn(
-                    agent.agent_kind,
-                    &prompt,
-                    &execution_directory,
-                    AgentExecutionConfig {
-                        model: model_snapshot.as_deref(),
-                        mode: mode_snapshot.as_deref(),
-                        file_access: Some(&file_access),
-                        command_execution: Some(&command_execution),
-                    },
-                    AgentRuntimeCaches {
-                        codex: codex_cache,
-                        claude: claude_cache,
-                    },
-                    session_id.as_deref(),
-                    &runner_cancellation,
-                )
+            let cancelled = cancellation.clone();
+            let slots = self.slots.clone();
+            let worker = agent.clone();
+            let handle = tokio::spawn(async move {
+                // Keep queue position while checking for stop requests before a slot opens.
+                let permit = slots.acquire_owned();
+                tokio::pin!(permit);
+                let slot = loop {
+                    if cancelled.load(Ordering::Acquire) {
+                        return Err(AppError::WorkerFailed);
+                    }
+                    if let Ok(result) =
+                        tokio::time::timeout(Duration::from_millis(100), &mut permit).await
+                    {
+                        break result.map_err(|error| AppError::WorkerFailed.with_source(error))?;
+                    }
+                };
+                tokio::task::spawn_blocking(move || {
+                    let _slot = slot;
+                    if cancelled.load(Ordering::Acquire) {
+                        return Err(AppError::WorkerFailed);
+                    }
+                    runtime.adapter(worker.agent_kind).run_turn(
+                        &prompt,
+                        &location,
+                        AgentExecutionConfig {
+                            model: worker.model_snapshot.as_deref(),
+                            mode: worker.mode_snapshot.as_deref(),
+                            file_access: Some(permissions.file_access.as_str()),
+                            command_execution: Some(permissions.command_execution.as_str()),
+                        },
+                        worker.session_id.as_deref(),
+                        &cancelled,
+                    )
+                })
+                .await
+                .map_err(|error| AppError::WorkerFailed.with_source(error))?
             });
             executions.push(PendingExecution {
                 agent,
@@ -310,18 +260,12 @@ impl TaskExecutionService {
                 handle,
             });
         }
-
-        self.collect_executions(&detail, &prompt, executions)
-            .await?;
+        self.collect_executions(detail, prompt, executions).await?;
         self.repository
-            .refresh_task_status(task_id, current_time_ms()?)
+            .refresh_task_status(&detail.task.id, now_ms()?)
             .await
-            .map_err(|_| AppError::TaskDatabaseFailed)?;
-        self.repository
-            .get(task_id)
-            .await
-            .map_err(|_| AppError::TaskDatabaseFailed)?
-            .ok_or(AppError::TaskNotFound)
+            .map_err(|error| AppError::TaskDatabaseFailed.with_source(error))?;
+        Ok(())
     }
 
     /// Drains every execution independently before reporting an infrastructure failure.
@@ -330,7 +274,7 @@ impl TaskExecutionService {
         detail: &TaskDetail,
         prompt: &str,
         executions: Vec<PendingExecution>,
-    ) -> Result<Vec<TaskStatus>, AppError> {
+    ) -> Result<(), AppError> {
         let mut completions = tokio::task::JoinSet::new();
         for PendingExecution {
             agent,
@@ -339,62 +283,63 @@ impl TaskExecutionService {
         } in executions
         {
             let service = self.clone();
-            let detail = detail.clone();
+            let baseline = detail.baseline_relative_path.clone();
             let prompt = prompt.to_string();
             completions.spawn(async move {
                 let (output, worker_error) = match handle.await {
                     Ok(output) => (output, None),
-                    Err(_) => (Err(AppError::WorkerFailed), Some(AppError::WorkerFailed)),
+                    Err(error) => {
+                        let error = AppError::WorkerFailed.with_source(error);
+                        (Err(error.clone()), Some(error))
+                    }
                 };
                 let persisted = service
-                    .persist_agent_turn(&detail, &agent, &prompt, &cancellation, &output)
+                    .persist_agent_turn(&baseline, &agent, &prompt, &cancellation, &output)
                     .await;
                 // Cleanup must wait for both the worker and result-file writes, including failures.
                 service.active_executions.remove(&agent.id);
-                let status = persisted?;
+                persisted?;
                 match worker_error {
                     Some(error) => Err(error),
-                    None => Ok(status),
+                    None => Ok(()),
                 }
             });
         }
-        let mut statuses = Vec::with_capacity(completions.len());
         let mut first_error = None;
         while let Some(completion) = completions.join_next().await {
-            match completion.unwrap_or(Err(AppError::WorkerFailed)) {
-                Ok(status) => statuses.push(status),
-                Err(error) => {
-                    first_error.get_or_insert(error);
-                }
+            if let Err(error) =
+                completion.unwrap_or_else(|error| Err(AppError::WorkerFailed.with_source(error)))
+            {
+                first_error.get_or_insert(error);
             }
         }
         if let Some(error) = first_error {
             // A failed result write may leave an Agent row Running; the Task must not stay Running.
             self.repository
-                .set_task_status(&detail.task.id, TaskStatus::Failed, current_time_ms()?)
+                .set_task_status(&detail.task.id, TaskStatus::Failed, now_ms()?)
                 .await
-                .map_err(|_| AppError::TaskDatabaseFailed)?;
+                .map_err(|error| AppError::TaskDatabaseFailed.with_source(error))?;
             return Err(error);
         }
-        Ok(statuses)
+        Ok(())
     }
 
     /// Collects file changes and persists the Waiting or terminal result of one Agent turn.
     async fn persist_agent_turn(
         &self,
-        detail: &TaskDetail,
+        baseline: &str,
         agent: &TaskAgent,
         prompt: &str,
         cancellation: &AtomicBool,
         output: &Result<AgentSessionRunOutput, AppError>,
-    ) -> Result<TaskStatus, AppError> {
-        let updated_at_ms = current_time_ms()?;
+    ) -> Result<(), AppError> {
+        let updated_at_ms = now_ms()?;
         let changes = self
             .result_collector
             .collect(
-                &detail.task.id,
+                &agent.task_id,
                 &agent.id,
-                Path::new(&detail.baseline_relative_path),
+                Path::new(baseline),
                 Path::new(&agent.execution_relative_path),
             )
             .await;
@@ -419,8 +364,8 @@ impl TaskExecutionService {
                         updated_at_ms,
                     )
                     .await
-                    .map_err(|_| AppError::TaskDatabaseFailed)?;
-                return Ok(TaskStatus::Waiting);
+                    .map_err(|error| AppError::TaskDatabaseFailed.with_source(error))?;
+                return Ok(());
             }
         }
         let (status, response_text, metrics_json) = if cancellation.load(Ordering::Acquire) {
@@ -453,8 +398,8 @@ impl TaskExecutionService {
                 updated_at_ms,
             )
             .await
-            .map_err(|_| AppError::TaskDatabaseFailed)?;
-        Ok(status)
+            .map_err(|error| AppError::TaskDatabaseFailed.with_source(error))?;
+        Ok(())
     }
 }
 
@@ -679,45 +624,23 @@ fn changes_json(changes: &CollectedChanges) -> serde_json::Value {
     })
 }
 
-/// Derives the Task lifecycle from independent Agent outcomes without ranking them.
-fn aggregate_status(statuses: &[TaskStatus]) -> TaskStatus {
-    if statuses.contains(&TaskStatus::Failed) {
-        TaskStatus::Failed
-    } else if statuses.contains(&TaskStatus::Waiting) {
-        TaskStatus::Waiting
-    } else if statuses.contains(&TaskStatus::Stopped) {
-        TaskStatus::Stopped
-    } else {
-        TaskStatus::Completed
-    }
-}
-
 /// Saturates duration values at the persisted JSON integer boundary.
 fn duration_millis(duration: Duration) -> u64 {
     u64::try_from(duration.as_millis()).unwrap_or(u64::MAX)
 }
 
-/// Returns a positive Unix millisecond timestamp for lifecycle persistence.
-fn current_time_ms() -> Result<i64, AppError> {
-    let milliseconds = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_err(|_| AppError::WorkerFailed)?
-        .as_millis();
-    i64::try_from(milliseconds).map_err(|_| AppError::WorkerFailed)
-}
-
 #[cfg(test)]
 mod tests {
     use super::{
-        aggregate_status, metrics_json, select_resumable_agents, validate_follow_up,
-        validate_frozen_paths, PendingExecution, TaskExecutionService,
+        PendingExecution, TaskExecutionService, metrics_json, select_resumable_agents,
+        validate_follow_up, validate_frozen_paths,
     };
-    use crate::adapters::agent::{AgentSessionRunOutput, AgentTurnOutcome};
     use crate::db::{connection::connect_sqlite_path, migration::Migrator};
-    use crate::domain::agent_kind::AgentKind;
-    use crate::domain::agent_run::{AgentRunMetricsCollector, AgentRunOutput};
-    use crate::domain::task::{Task, TaskAgent, TaskDetail, TaskPermissions, TaskStatus};
-    use crate::error::AppError;
+    use crate::errors::AppError;
+    use crate::libs::agent::{AgentSessionRunOutput, AgentTurnOutcome};
+    use crate::models::domain::agent_kind::AgentKind;
+    use crate::models::domain::agent_run::{AgentRunMetricsCollector, AgentRunOutput};
+    use crate::models::domain::task::{Task, TaskAgent, TaskDetail, TaskPermissions, TaskStatus};
     use crate::repositories::task::TaskRepository;
     use crate::services::result::ResultCollector;
     use sea_orm::{ConnectionTrait, DatabaseConnection};
@@ -990,15 +913,15 @@ mod tests {
     #[test]
     fn aggregates_without_scoring_agent_results() {
         assert_eq!(
-            aggregate_status(&[TaskStatus::Completed, TaskStatus::Completed]),
+            TaskStatus::aggregate(&[TaskStatus::Completed, TaskStatus::Completed]).unwrap(),
             TaskStatus::Completed
         );
         assert_eq!(
-            aggregate_status(&[TaskStatus::Completed, TaskStatus::Waiting]),
+            TaskStatus::aggregate(&[TaskStatus::Completed, TaskStatus::Waiting]).unwrap(),
             TaskStatus::Waiting
         );
         assert_eq!(
-            aggregate_status(&[TaskStatus::Completed, TaskStatus::Failed]),
+            TaskStatus::aggregate(&[TaskStatus::Completed, TaskStatus::Failed]).unwrap(),
             TaskStatus::Failed
         );
     }
@@ -1069,7 +992,7 @@ mod tests {
             prompt: "Initial".to_string(),
             baseline_relative_path: "task-runs/task-1/baseline".to_string(),
             task: Task {
-                kind: crate::domain::task::TaskKind::Work,
+                kind: crate::models::domain::task::TaskKind::Work,
                 id: "task-1".to_string(),
                 workspace_id: None,
                 title: "Task".to_string(),
@@ -1085,8 +1008,8 @@ mod tests {
                 task_agent("agent-3", TaskStatus::Completed, None),
             ],
             permissions: TaskPermissions {
-                file_access: "allow_edits".to_string(),
-                command_execution: "allow".to_string(),
+                file_access: crate::models::domain::task::FileAccess::AllowEdits,
+                command_execution: crate::models::domain::task::CommandExecution::Allow,
             },
             skills: Vec::new(),
             results: Vec::new(),
@@ -1109,5 +1032,144 @@ mod tests {
             created_at_ms: 1,
             updated_at_ms: 2,
         }
+    }
+
+    #[test]
+    fn only_one_caller_can_claim_a_prepared_task() {
+        crate::RUNTIME.block_on(async {
+            let f = ExecutionFixture::new().await;
+            f.database
+                .execute_unprepared(
+                    "UPDATE tasks SET status='preparing'; UPDATE task_agents SET status='preparing';",
+                )
+                .await
+                .unwrap();
+            let a = f.saved().await;
+            let b = f.saved().await;
+            assert_eq!(a.task.status, TaskStatus::Preparing);
+            assert_eq!(a, b);
+            let one = f.service.repository.mark_running(&a.task.id, 1000).await;
+            let two = f.service.repository.mark_running(&b.task.id, 1001).await;
+            f.close().await;
+            assert!(one.unwrap());
+            assert!(!two.unwrap());
+        });
+    }
+
+    #[test]
+    fn queued_agents_can_be_stopped_without_launching_an_adapter() {
+        crate::RUNTIME.block_on(async {
+            let fixture = ExecutionFixture::new().await;
+            let service = fixture.service.clone();
+            let detail = fixture.detail.clone();
+            let slots = service.slots.clone();
+            let _occupied = slots
+                .clone()
+                .acquire_many_owned(slots.available_permits() as u32)
+                .await
+                .unwrap();
+            let work = tokio::spawn(async move {
+                let runtime = crate::services::agent_runtime::AgentRuntime {
+                    codex: crate::libs::codex::SystemCodexAdapter::new(Default::default()),
+                    claude: Default::default(),
+                };
+                service
+                    .run_turn(&detail, "Follow up", detail.agents.clone(), runtime)
+                    .await
+            });
+            tokio::time::timeout(Duration::from_secs(5), async {
+                for agent in &fixture.detail.agents {
+                    while !fixture.service.active_executions.is_active(&agent.id) {
+                        tokio::task::yield_now().await;
+                    }
+                    fixture.service.stop_agent(&agent.id).await.unwrap();
+                }
+                work.await.unwrap().unwrap();
+            })
+            .await
+            .expect("stopping must not require a free process slot");
+            let saved = fixture.saved().await;
+            fixture.close().await;
+            assert_eq!(saved.task.status, TaskStatus::Stopped);
+            assert_eq!(saved.turns.len(), 2);
+            assert!(
+                saved
+                    .turns
+                    .iter()
+                    .all(|turn| turn.final_status == TaskStatus::Stopped)
+            );
+        });
+    }
+
+    #[test]
+    fn refuses_a_stale_claim_after_a_sibling_was_stopped() {
+        crate::RUNTIME.block_on(async {
+            let fixture = ExecutionFixture::new().await;
+            fixture.database.execute_unprepared(
+                "UPDATE tasks SET status='preparing';
+                 UPDATE task_agents SET status=CASE WHEN slot_index=0 THEN 'preparing' ELSE 'stopped' END;"
+            ).await.unwrap();
+            let claimed = fixture.service.repository.mark_running(&fixture.detail.task.id, 1000).await.unwrap();
+            let saved = fixture.saved().await;
+            fixture.close().await;
+            assert!(!claimed);
+            assert_eq!(saved.agents[0].status, TaskStatus::Preparing);
+            assert_eq!(saved.agents[1].status, TaskStatus::Stopped);
+        });
+    }
+
+    #[test]
+    fn stopping_after_a_worker_commits_does_not_replace_its_result() {
+        crate::RUNTIME.block_on(async {
+            let fixture = ExecutionFixture::new().await;
+            let agent = &fixture.detail.agents[0];
+            let persisted = crate::models::domain::task::TaskAgentResult {
+                task_agent_id: agent.id.clone(),
+                final_status: TaskStatus::Completed,
+                response_text: Some("Kept".into()),
+                metrics_json: "{}".into(),
+                changes_relative_path: None,
+            };
+            let repo = &fixture.service.repository;
+            repo.finish_agent_turn(persisted.clone(), "Initial", None, 1000)
+                .await
+                .unwrap();
+            repo.finish_agent(
+                crate::models::domain::task::TaskAgentResult {
+                    final_status: TaskStatus::Stopped,
+                    response_text: None,
+                    ..persisted.clone()
+                },
+                1001,
+            )
+            .await
+            .unwrap();
+            let saved = fixture.saved().await;
+            fixture.close().await;
+            assert_eq!(saved.results, vec![persisted]);
+        });
+    }
+
+    #[test]
+    fn waiting_takes_priority_over_failed_siblings() {
+        crate::RUNTIME.block_on(async {
+            let f = ExecutionFixture::new().await;
+            f.database
+                .execute_unprepared(
+                    "UPDATE task_agents SET status=CASE WHEN slot_index=0 THEN 'waiting' ELSE 'failed' END;",
+                )
+                .await
+                .unwrap();
+            let first = TaskStatus::aggregate(&[TaskStatus::Waiting, TaskStatus::Failed]).unwrap();
+            assert_eq!(first, TaskStatus::Waiting);
+            let later = f
+                .service
+                .repository
+                .refresh_task_status(&f.detail.task.id, 1000)
+                .await
+                .unwrap();
+            f.close().await;
+            assert_eq!(first, later);
+        });
     }
 }
