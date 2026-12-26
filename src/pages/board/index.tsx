@@ -22,7 +22,7 @@ import { report } from "~/utils/error";
 import { t } from "nsh/i18n";
 import { Modal } from "~/components/ui/modal";
 import { AGENTS } from "~/constants/agents";
-import type { Activity, Status, BoardEvent } from "~/types/board";
+import type { Activity, Status } from "~/types/board";
 import { Lane, STATUSES, LANES } from "./components/lane";
 
 const ORDER_KEY = "theoria.board.columns";
@@ -97,13 +97,12 @@ const Board = () => {
 		lists[activity.status]?.scrollToIndex({ index, animated: !reduceMotion() });
 	};
 
-	Shell.onBoard((snapshot: unknown) => {
-		const event = snapshot as BoardEvent;
+	Shell.onBoard((event) => {
 		if ("error" in event) {
 			failed.set(true);
 			report(event.error);
 		} else {
-			activities.set(event);
+			activities.set(event.items);
 		}
 	});
 	Storage.getItem(ORDER_KEY)

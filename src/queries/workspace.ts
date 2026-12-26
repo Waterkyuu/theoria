@@ -1,18 +1,12 @@
 import type { QueryFunctionContext } from "@tanstack/query-core";
-import { Shell } from "theoria-native";
-import type { Mount, Workspace } from "~/types/navigation";
-
-type NamedMount = Mount & {
-	/** Display name at the version pinned in this workspace. */
-	name: string;
-};
+import { Shell, type NamedMount } from "theoria-native";
 
 /**
  * The sidebar and workspace pickers share a single registry.
  */
 const workspaces = () => ({
 	queryKey: ["workspaces", "list"],
-	queryFn: async () => (await Shell.workspaces()) as Workspace[],
+	queryFn: () => Shell.workspaces(),
 });
 
 /**
@@ -26,7 +20,7 @@ const workspaceMounts = (id: string) => ({
 	queryFn: async ({ signal }: QueryFunctionContext) => {
 		const rows: NamedMount[] = [];
 		for (let page = 0; !signal.aborted; page++) {
-			const chunk = (await Shell.mounts(id, page)) as NamedMount[];
+			const chunk = await Shell.mounts(id, page);
 			rows.push(...chunk);
 			if (chunk.length < 30) break;
 		}
