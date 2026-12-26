@@ -16,6 +16,8 @@ src/
 │       └── components/   # Components used only by this page
 ├── components/           # Business components shared across pages
 │   └── ui/               # Shared native controls
+├── i18n/                 # NSH catalog registration and translation types
+│   └── locales/          # One TypeScript catalog per language tag
 ├── types/                # Shared type declarations
 ├── constants/            # Shared static data
 ├── queries/              # Query Core keys, native reads and cache policies
@@ -63,7 +65,8 @@ typeof xxx === "string" || typeof xxx === "function";
 
 ### TypeScript
 
-Keep the NSH entry and its test named `App.tsx` and `App.test.tsx`. Use lowercase
+Keep the NSH entry and its test named `App.tsx` and `App.test.tsx`. Keep language tags
+in locale filenames such as `en-US.ts` and `zh-CN.ts`. Use lowercase
 kebab-case for all other TypeScript and TSX filenames, including tests. For example, use `work-results.tsx`, `benchmark-types.ts` and
 `work-results.test.tsx`. Keep component identifiers in PascalCase.
 
@@ -161,7 +164,8 @@ up subscriptions with the owner that created them.
 
 ### i18n
 
-1. Do not hardcode any user-visible text. Use `t` from `nsh/i18n` with matching keys in `locales/en.json` and `locales/zh-CN.json`. Use named placeholders such as `%{name}` for dynamic values.
+1. Use `t` from `nsh/i18n` for user-visible text. Keep matching keys and named placeholders such as `%{name}` in `src/i18n/locales/en-US.ts` and `src/i18n/locales/zh-CN.ts`.
+2. Register catalogs through `addTranslations` in `src/i18n/index.ts` before mounting the app. Follow the [NSH i18n guide](../.agents/skills/nsh/references/i18n.md) for type checks and fallback behavior.
 
 ### Constants
 
