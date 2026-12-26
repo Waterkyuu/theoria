@@ -1,6 +1,7 @@
 import {
 	batch,
 	locale,
+	localeSettings,
 	Scroll,
 	setColorScheme,
 	signal,
@@ -10,8 +11,7 @@ import {
 } from "nsh";
 import { Desktop } from "theoria-native";
 import { Header, Heading } from "~/components/ui/controls";
-import { language } from "~/stores/desktop";
-import { tr } from "~/utils/i18n";
+import { setLocale, t } from "nsh/i18n";
 import { Preference } from "./components/preference";
 
 const APPEARANCE = "theoria.appearance";
@@ -30,7 +30,7 @@ const applyPreference = (key: string, value: string) => {
 	if (key === LANGUAGE) {
 		const tag = value.startsWith("zh") ? "zh-CN" : "en-US";
 		Desktop.setLocale(tag);
-		language.set(tag);
+		setLocale(tag);
 	} else {
 		const choice = value === "Dark" || value === "Light" ? value : "System";
 		setColorScheme(
@@ -50,12 +50,19 @@ const loadPreferences = async () => {
 	]);
 	batch(() => {
 		applyPreference(APPEARANCE, appearance ?? "System");
-		applyPreference(LANGUAGE, tag ?? locale());
+		applyPreference(
+			LANGUAGE,
+			tag ??
+				localeSettings().languages.find((item) =>
+					/^(zh|en)(-|$)/i.test(item),
+				) ??
+				locale(),
+		);
 	});
 };
 
 const Settings = () => {
-	const title = () => tr("App settings", "应用设置");
+	const title = () => t("sidebar.settings");
 	const save = async (key: string, value: string) => {
 		await Storage.setItem(key, value);
 		applyPreference(key, value);
@@ -68,35 +75,29 @@ const Settings = () => {
 					<View class="w-full max-w-[768px] self-center">
 						<Heading title={title()} />
 						<Text class="mt-2 max-w-[576px] text-[15px] leading-5 text-secondary-foreground">
-							{tr(
-								"Manage the application's appearance and language preferences. Changes apply immediately.",
-								"管理应用的外观与语言偏好，修改会立即生效",
-							)}
+							{t("settings.description")}
 						</Text>
 						<View class="mt-8 rounded-[12px] border border-border bg-card">
 							<Preference
-								title={tr("Theme", "主题")}
-								description={tr(
-									"Choose a light or dark appearance, or match your system setting.",
-									"选择应用使用浅色、深色或跟随系统外观",
-								)}
+								title={t("settings.theme")}
+								description={t("settings.themeHelp")}
 								options={{
-									System: tr("System", "跟随系统"),
-									Light: tr("Light", "浅色"),
-									Dark: tr("Dark", "深色"),
+									System: t("settings.system"),
+									Light: t("settings.light"),
+									Dark: t("settings.dark"),
 								}}
 								value={mode()}
 								select={(value) => save(APPEARANCE, value)}
 							/>
 							<View class="h-px bg-border" />
 							<Preference
-								title={tr("Language", "语言")}
-								description={tr(
-									"Choose the language used throughout the application.",
-									"选择应用界面使用的显示语言",
-								)}
-								options={{ "en-US": "English", "zh-CN": "简体中文" }}
-								value={language()}
+								title={t("settings.language")}
+								description={t("settings.languageHelp")}
+								options={{
+									"en-US": t("settings.english"),
+									"zh-CN": t("settings.chinese"),
+								}}
+								value={locale()}
 								select={(value) => save(LANGUAGE, value)}
 							/>
 						</View>

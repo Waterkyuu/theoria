@@ -7,7 +7,6 @@ const workspace = signal<string | null>(null);
 const Workspaces = context<Accessor<Workspace[]>>(() => []);
 const collapsed = signal(false);
 const notice = signal("");
-const language = signal("en-US");
 const notify = notice.set;
 
 /**
@@ -42,7 +41,6 @@ export {
 	Workspaces,
 	collapsed,
 	notice,
-	language,
 	notify,
 	go,
 	refresh,
