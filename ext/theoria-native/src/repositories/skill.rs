@@ -1,4 +1,4 @@
-use crate::domain::skill::{NewSkill, Skill, SkillSourceType};
+use crate::models::domain::skill::{NewSkill, Skill, SkillSourceType};
 use crate::models::skill::{self as skill, workspace_skill_mount};
 use sea_orm::sea_query::{Expr, OnConflict};
 use sea_orm::{
@@ -83,6 +83,23 @@ impl SkillRepository {
             .await?
             .into_iter()
             .map(|model| skill_from_model(model, None))
+            .collect()
+    }
+
+    /// One left join includes unmounted skills and avoids a separate lookup per workspace.
+    pub(crate) async fn list_with_mounts(&self) -> Result<Vec<(Skill, Vec<String>)>, DbErr> {
+        skill::Entity::find()
+            .order_by_asc(Expr::cust("skills.display_name COLLATE NOCASE"))
+            .order_by_asc(skill::Column::Id)
+            .find_with_related(workspace_skill_mount::Entity)
+            .order_by_asc(workspace_skill_mount::Column::WorkspaceId)
+            .all(&self.database)
+            .await?
+            .into_iter()
+            .map(|(model, mounts)| {
+                let workspaces = mounts.into_iter().map(|mount| mount.workspace_id).collect();
+                Ok((skill_from_model(model, None)?, workspaces))
+            })
             .collect()
     }
 
@@ -205,8 +222,8 @@ mod tests {
     use super::SkillRepository;
     use crate::db::connection::connect_sqlite;
     use crate::db::migration::Migrator;
-    use crate::domain::skill::{NewSkill, SkillSourceType};
-    use crate::domain::workspace::{NewWorkspace, WorkspaceSourceKind};
+    use crate::models::domain::skill::{NewSkill, SkillSourceType};
+    use crate::models::domain::workspace::{NewWorkspace, WorkspaceSourceKind};
     use crate::repositories::workspace::WorkspaceRepository;
     use sea_orm_migration::MigratorTrait;
     use std::path::PathBuf;
@@ -308,11 +325,13 @@ mod tests {
                 .unmount("workspace-1", "skill-1")
                 .await
                 .expect("Skill should unmount");
-            assert!(repository
-                .list_for_workspace("workspace-1")
-                .await
-                .expect("mounts should list")
-                .is_empty());
+            assert!(
+                repository
+                    .list_for_workspace("workspace-1")
+                    .await
+                    .expect("mounts should list")
+                    .is_empty()
+            );
 
             database.close().await.expect("database should close");
             std::fs::remove_file(path).expect("database should be removable");

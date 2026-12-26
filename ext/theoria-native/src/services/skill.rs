@@ -1,11 +1,13 @@
-use crate::domain::skill::EditorSkillFiles;
-use crate::domain::skill::{NewSkill, Skill, SkillSourceType};
-use crate::error::AppError;
+mod git;
+
+use crate::errors::AppError;
+use crate::models::domain::skill::EditorSkillFiles;
+use crate::models::domain::skill::{NewSkill, Skill, SkillSourceType};
+use crate::now_ms;
 use crate::repositories::skill::SkillRepository;
-use std::path::Path;
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, Weak};
 
 static SKILL_ID_SEQUENCE: AtomicU64 = AtomicU64::new(1);
 
@@ -16,6 +18,8 @@ pub(crate) struct SkillLibraryService {
     repository: SkillRepository,
     /// Root directory that owns copied Skill contents.
     app_data_directory: PathBuf,
+    /// The active Git operation holds the strong token until its staging area closes.
+    git_operation: Arc<Mutex<Weak<AtomicBool>>>,
 }
 
 impl SkillLibraryService {
@@ -24,6 +28,7 @@ impl SkillLibraryService {
         Self {
             repository,
             app_data_directory,
+            git_operation: Default::default(),
         }
     }
 
@@ -34,10 +39,10 @@ impl SkillLibraryService {
     ) -> Result<Skill, AppError> {
         let source_path = tokio::fs::canonicalize(source_path)
             .await
-            .map_err(|_| AppError::InvalidSkill)?;
+            .map_err(|error| AppError::InvalidSkill.with_source(error))?;
         if !tokio::fs::metadata(&source_path)
             .await
-            .map_err(|_| AppError::InvalidSkill)?
+            .map_err(|error| AppError::InvalidSkill.with_source(error))?
             .is_dir()
         {
             return Err(AppError::InvalidSkill);
@@ -50,7 +55,7 @@ impl SkillLibraryService {
             .to_string();
         let manifest = tokio::fs::read_to_string(source_path.join("SKILL.md"))
             .await
-            .map_err(|_| AppError::InvalidSkill)?;
+            .map_err(|error| AppError::InvalidSkill.with_source(error))?;
         let (display_name, description) = parse_skill_metadata(&manifest)?;
         self.store_directory(
             source_path.clone(),
@@ -81,34 +86,31 @@ impl SkillLibraryService {
         if display_name.len() > 120 || description.is_empty() || content.is_empty() {
             return Err(AppError::InvalidSkill);
         }
-        let staging_path = self.app_data_directory.join("skill-staging").join(format!(
-            "platform-{}-{}",
-            current_time_ms()?,
-            SKILL_ID_SEQUENCE.fetch_add(1, Ordering::Relaxed)
-        ));
-        tokio::fs::create_dir_all(&staging_path)
-            .await
-            .map_err(|_| AppError::SkillFilesystemFailed)?;
         let manifest = format!(
             "---\nname: {}\ndescription: {}\n---\n\n{}\n",
-            serde_json::to_string(display_name).map_err(|_| AppError::InvalidSkill)?,
-            serde_json::to_string(description).map_err(|_| AppError::InvalidSkill)?,
+            serde_json::to_string(display_name)
+                .map_err(|error| AppError::InvalidSkill.with_source(error))?,
+            serde_json::to_string(description)
+                .map_err(|error| AppError::InvalidSkill.with_source(error))?,
             content
         );
-        tokio::fs::write(staging_path.join("SKILL.md"), manifest)
-            .await
-            .map_err(|_| AppError::SkillFilesystemFailed)?;
-        let result = self
-            .store_directory(
-                staging_path.clone(),
+        let staging = self.staging_directory().await?;
+        let result = async {
+            tokio::fs::write(staging.path().join("SKILL.md"), manifest)
+                .await
+                .map_err(|error| AppError::SkillFilesystemFailed.with_source(error))?;
+            self.store_directory(
+                staging.path().to_owned(),
                 folder_name,
                 display_name.to_string(),
                 description.to_string(),
                 SkillSourceType::Platform,
                 None,
             )
-            .await;
-        let _cleanup_result = tokio::fs::remove_dir_all(staging_path).await;
+            .await
+        }
+        .await;
+        close_staging(staging).await;
         result
     }
 
@@ -131,12 +133,12 @@ impl SkillLibraryService {
             .repository
             .find(skill_id)
             .await
-            .map_err(|_| AppError::SkillDatabaseFailed)?
+            .map_err(|error| AppError::SkillDatabaseFailed.with_source(error))?
             .ok_or(AppError::InvalidSkill)?;
         let root = self.app_data_directory.join(skill.storage_relative_path);
         tokio::task::spawn_blocking(move || read_editor_directory(&root))
             .await
-            .map_err(|_| AppError::SkillFilesystemFailed)?
+            .map_err(|error| AppError::SkillFilesystemFailed.with_source(error))?
     }
 
     /// Validates a full replacement before publishing it; database failure leaves the old directory intact.
@@ -224,7 +226,7 @@ impl SkillLibraryService {
                 self.repository
                     .find(id)
                     .await
-                    .map_err(|_| AppError::SkillDatabaseFailed)?
+                    .map_err(|error| AppError::SkillDatabaseFailed.with_source(error))?
                     .ok_or(AppError::InvalidSkill)?,
             ),
             None => None,
@@ -239,30 +241,24 @@ impl SkillLibraryService {
                 return Err(AppError::InvalidSkill);
             }
         }
-        let staging = self.app_data_directory.join("skill-staging").join(format!(
-            "editor-{}-{}",
-            current_time_ms()?,
-            SKILL_ID_SEQUENCE.fetch_add(1, Ordering::Relaxed)
-        ));
-        tokio::fs::create_dir_all(&staging)
-            .await
-            .map_err(|_| AppError::SkillFilesystemFailed)?;
+        let temp = self.staging_directory().await?;
+        let staging = temp.path();
         let result = async {
             for directory in directories {
                 tokio::fs::create_dir_all(staging.join(directory))
                     .await
-                    .map_err(|_| AppError::SkillFilesystemFailed)?;
+                    .map_err(|error| AppError::SkillFilesystemFailed.with_source(error))?;
             }
             for (path, content) in files {
                 let target = staging.join(&path);
                 if let Some(parent) = target.parent() {
                     tokio::fs::create_dir_all(parent)
                         .await
-                        .map_err(|_| AppError::SkillFilesystemFailed)?;
+                        .map_err(|error| AppError::SkillFilesystemFailed.with_source(error))?;
                 }
                 tokio::fs::write(&target, content)
                     .await
-                    .map_err(|_| AppError::SkillFilesystemFailed)?;
+                    .map_err(|error| AppError::SkillFilesystemFailed.with_source(error))?;
                 if let Some(skill) = &existing {
                     let source = self
                         .app_data_directory
@@ -273,7 +269,9 @@ impl SkillLibraryService {
                             // Replacing text must not remove executable permissions from existing scripts.
                             tokio::fs::set_permissions(&target, metadata.permissions())
                                 .await
-                                .map_err(|_| AppError::SkillFilesystemFailed)?;
+                                .map_err(|error| {
+                                    AppError::SkillFilesystemFailed.with_source(error)
+                                })?;
                         }
                         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
                         _ => return Err(AppError::SkillFilesystemFailed),
@@ -287,19 +285,19 @@ impl SkillLibraryService {
                     if let Some(parent) = destination.parent() {
                         tokio::fs::create_dir_all(parent)
                             .await
-                            .map_err(|_| AppError::SkillFilesystemFailed)?;
+                            .map_err(|error| AppError::SkillFilesystemFailed.with_source(error))?;
                     }
                     let source = original.join(source);
                     let canonical = tokio::fs::canonicalize(&source)
                         .await
-                        .map_err(|_| AppError::InvalidSkill)?;
+                        .map_err(|error| AppError::InvalidSkill.with_source(error))?;
                     let root = tokio::fs::canonicalize(&original)
                         .await
-                        .map_err(|_| AppError::InvalidSkill)?;
+                        .map_err(|error| AppError::InvalidSkill.with_source(error))?;
                     if !canonical.starts_with(root)
                         || tokio::fs::symlink_metadata(&source)
                             .await
-                            .map_err(|_| AppError::InvalidSkill)?
+                            .map_err(|error| AppError::InvalidSkill.with_source(error))?
                             .file_type()
                             .is_symlink()
                     {
@@ -307,41 +305,45 @@ impl SkillLibraryService {
                     }
                     tokio::fs::copy(source, destination)
                         .await
-                        .map_err(|_| AppError::SkillFilesystemFailed)?;
+                        .map_err(|error| AppError::SkillFilesystemFailed.with_source(error))?;
                 }
+                let updated_at_ms = now_ms()?;
                 let relative = PathBuf::from("skills")
                     .join(&skill.id)
                     .join(format!(
-                        "edit-{}-{}",
-                        current_time_ms()?,
+                        "edit-{updated_at_ms}-{}",
                         SKILL_ID_SEQUENCE.fetch_add(1, Ordering::Relaxed)
                     ))
                     .join(&name);
                 let destination = self.app_data_directory.join(&relative);
                 tokio::fs::create_dir_all(destination.parent().ok_or(AppError::InvalidSkill)?)
                     .await
-                    .map_err(|_| AppError::SkillFilesystemFailed)?;
-                tokio::fs::rename(&staging, &destination)
+                    .map_err(|error| AppError::SkillFilesystemFailed.with_source(error))?;
+                tokio::fs::rename(staging, &destination)
                     .await
-                    .map_err(|_| AppError::SkillFilesystemFailed)?;
+                    .map_err(|error| AppError::SkillFilesystemFailed.with_source(error))?;
                 let result = self
                     .repository
-                    .update_from_editor(&skill.id, name, description, relative, current_time_ms()?)
+                    .update_from_editor(&skill.id, name, description, relative, updated_at_ms)
                     .await;
                 match result {
                     Ok(saved) => {
                         // The published database path owns the new snapshot; cleanup cannot undo a successful save.
-                        let _cleanup_result = tokio::fs::remove_dir_all(original).await;
+                        if tokio::fs::remove_dir_all(original).await.is_err() {
+                            eprintln!("Could not retire the previous skill snapshot");
+                        }
                         return Ok(saved);
                     }
-                    Err(_) => {
-                        let _cleanup_result = tokio::fs::remove_dir_all(destination).await;
-                        return Err(AppError::SkillDatabaseFailed);
+                    Err(error) => {
+                        tokio::fs::remove_dir_all(destination)
+                            .await
+                            .map_err(|error| AppError::SkillFilesystemFailed.with_source(error))?;
+                        return Err(AppError::SkillDatabaseFailed.with_source(error));
                     }
                 }
             }
             self.store_directory(
-                staging.clone(),
+                staging.to_owned(),
                 name.clone(),
                 name,
                 description,
@@ -351,155 +353,20 @@ impl SkillLibraryService {
             .await
         }
         .await;
-        // Staging is disposable; a cleanup failure must not hide successful creation.
-        let _cleanup_result = tokio::fs::remove_dir_all(staging).await;
+        close_staging(temp).await;
         result
     }
 
-    /// Clones a Git repository and imports its root Skill or every Skill under `skills/`.
-    pub(crate) async fn import_git_repository(
-        &self,
-        git_url: String,
-    ) -> Result<Vec<Skill>, AppError> {
-        let git_url = git_url.trim();
-        if git_url.is_empty() || git_url.len() > 2048 {
-            return Err(AppError::InvalidSkill);
-        }
-        let staging_path = self.app_data_directory.join("skill-staging").join(format!(
-            "git-{}-{}",
-            current_time_ms()?,
-            SKILL_ID_SEQUENCE.fetch_add(1, Ordering::Relaxed)
-        ));
-        let clone_target = staging_path.clone();
-        let clone_url = git_url.to_string();
-        let cloned = tokio::task::spawn_blocking(move || {
-            std::process::Command::new("git")
-                .args(["clone", "--depth", "1", "--", &clone_url])
-                .arg(&clone_target)
-                .status()
-                .map(|status| status.success())
+    /// Keep staging on the publication filesystem for atomic directory renames.
+    async fn staging_directory(&self) -> Result<tempfile::TempDir, AppError> {
+        let root = self.app_data_directory.join("skill-staging");
+        tokio::task::spawn_blocking(move || {
+            std::fs::create_dir_all(&root)?;
+            tempfile::tempdir_in(root)
         })
         .await
-        .map_err(|_| AppError::SkillFilesystemFailed)?
-        .map_err(|_| AppError::SkillFilesystemFailed)?;
-        if !cloned {
-            let _cleanup_result = tokio::fs::remove_dir_all(staging_path).await;
-            return Err(AppError::InvalidSkill);
-        }
-        let repository_name = git_url
-            .trim_end_matches('/')
-            .rsplit(['/', ':'])
-            .next()
-            .unwrap_or_default()
-            .trim_end_matches(".git");
-        let candidates = collect_git_skill_candidates(&staging_path, repository_name).await?;
-        let mut imported = Vec::with_capacity(candidates.len());
-        for (source_path, folder_name, display_name, description) in candidates {
-            imported.push(
-                self.store_directory(
-                    source_path,
-                    folder_name,
-                    display_name,
-                    description,
-                    SkillSourceType::Git,
-                    Some(PathBuf::from(git_url)),
-                )
-                .await?,
-            );
-        }
-        let _cleanup_result = tokio::fs::remove_dir_all(staging_path).await;
-        Ok(imported)
-    }
-
-    /// Refreshes a Git-backed Skill while preserving the previous copy on failure.
-    pub(crate) async fn update_git_skill(&self, skill_id: &str) -> Result<Skill, AppError> {
-        let skill = self
-            .repository
-            .list()
-            .await
-            .map_err(|_| AppError::SkillDatabaseFailed)?
-            .into_iter()
-            .find(|skill| skill.id == skill_id && skill.source_type == SkillSourceType::Git)
-            .ok_or(AppError::InvalidSkill)?;
-        let git_url = skill
-            .source_path
-            .as_ref()
-            .and_then(|path| path.to_str())
-            .ok_or(AppError::InvalidSkill)?
-            .to_string();
-        let staging_path = self.app_data_directory.join("skill-staging").join(format!(
-            "update-{}-{}",
-            current_time_ms()?,
-            SKILL_ID_SEQUENCE.fetch_add(1, Ordering::Relaxed)
-        ));
-        let clone_target = staging_path.clone();
-        let clone_url = git_url.clone();
-        let cloned = tokio::task::spawn_blocking(move || {
-            std::process::Command::new("git")
-                .args(["clone", "--depth", "1", "--", &clone_url])
-                .arg(&clone_target)
-                .status()
-                .map(|status| status.success())
-        })
-        .await
-        .map_err(|_| AppError::SkillFilesystemFailed)?
-        .map_err(|_| AppError::SkillFilesystemFailed)?;
-        if !cloned {
-            let _cleanup_result = tokio::fs::remove_dir_all(staging_path).await;
-            return Err(AppError::InvalidSkill);
-        }
-        let repository_name = git_url
-            .trim_end_matches('/')
-            .rsplit(['/', ':'])
-            .next()
-            .unwrap_or_default()
-            .trim_end_matches(".git");
-        let (copy_source, folder_name, display_name, description) =
-            collect_git_skill_candidates(&staging_path, repository_name)
-                .await?
-                .into_iter()
-                .find(|candidate| candidate.1.eq_ignore_ascii_case(&skill.folder_name))
-                .ok_or(AppError::InvalidSkill)?;
-        let managed_path = self.app_data_directory.join(&skill.storage_relative_path);
-        let replacement_path = managed_path.with_extension("replacement");
-        let backup_path = managed_path.with_extension("backup");
-        let copy_target = replacement_path.clone();
-        tokio::task::spawn_blocking(move || copy_skill_directory(&copy_source, &copy_target))
-            .await
-            .map_err(|_| AppError::SkillFilesystemFailed)??;
-        tokio::fs::rename(&managed_path, &backup_path)
-            .await
-            .map_err(|_| AppError::SkillFilesystemFailed)?;
-        if tokio::fs::rename(&replacement_path, &managed_path)
-            .await
-            .is_err()
-        {
-            let _rollback_result = tokio::fs::rename(&backup_path, &managed_path).await;
-            return Err(AppError::SkillFilesystemFailed);
-        }
-        let saved = self
-            .repository
-            .update_from_git(
-                skill_id,
-                folder_name,
-                display_name,
-                description,
-                current_time_ms()?,
-            )
-            .await;
-        let result = match saved {
-            Ok(updated) => {
-                let _cleanup_result = tokio::fs::remove_dir_all(backup_path).await;
-                Ok(updated)
-            }
-            Err(_) => {
-                let _cleanup_result = tokio::fs::remove_dir_all(&managed_path).await;
-                let _rollback_result = tokio::fs::rename(backup_path, managed_path).await;
-                Err(AppError::SkillDatabaseFailed)
-            }
-        };
-        let _cleanup_result = tokio::fs::remove_dir_all(staging_path).await;
-        result
+        .map_err(|error| AppError::WorkerFailed.with_source(error))?
+        .map_err(|error| AppError::SkillFilesystemFailed.with_source(error))
     }
 
     async fn store_directory(
@@ -511,7 +378,7 @@ impl SkillLibraryService {
         source_type: SkillSourceType,
         original_source: Option<PathBuf>,
     ) -> Result<Skill, AppError> {
-        let created_at_ms = current_time_ms()?;
+        let created_at_ms = now_ms()?;
         let id = format!(
             "skill-{created_at_ms}-{}",
             SKILL_ID_SEQUENCE.fetch_add(1, Ordering::Relaxed)
@@ -519,9 +386,18 @@ impl SkillLibraryService {
         let storage_relative_path = PathBuf::from("skills").join(&id).join(&folder_name);
         let managed_path = self.app_data_directory.join(&storage_relative_path);
         let copy_target = managed_path.clone();
-        tokio::task::spawn_blocking(move || copy_skill_directory(&source_path, &copy_target))
-            .await
-            .map_err(|_| AppError::SkillFilesystemFailed)??;
+        let copy =
+            tokio::task::spawn_blocking(move || copy_skill_directory(&source_path, &copy_target))
+                .await
+                .unwrap_or_else(|error| Err(AppError::WorkerFailed.with_source(error)));
+        if let Err(error) = copy {
+            if let Err(cleanup) = tokio::fs::remove_dir_all(&managed_path).await {
+                if cleanup.kind() != std::io::ErrorKind::NotFound {
+                    return Err(AppError::SkillFilesystemFailed.with_source(cleanup));
+                }
+            }
+            return Err(error);
+        }
         let saved = self
             .repository
             .create(NewSkill {
@@ -537,11 +413,11 @@ impl SkillLibraryService {
             .await;
         match saved {
             Ok(skill) => Ok(skill),
-            Err(_) => {
+            Err(error) => {
                 tokio::fs::remove_dir_all(managed_path)
                     .await
-                    .map_err(|_| AppError::SkillFilesystemFailed)?;
-                Err(AppError::SkillDatabaseFailed)
+                    .map_err(|error| AppError::SkillFilesystemFailed.with_source(error))?;
+                Err(AppError::SkillDatabaseFailed.with_source(error))
             }
         }
     }
@@ -551,7 +427,15 @@ impl SkillLibraryService {
         self.repository
             .list()
             .await
-            .map_err(|_| AppError::SkillDatabaseFailed)
+            .map_err(|error| AppError::SkillDatabaseFailed.with_source(error))
+    }
+
+    /// Returns the library with workspace associations used by the desktop.
+    pub(crate) async fn list_with_mounts(&self) -> Result<Vec<(Skill, Vec<String>)>, AppError> {
+        self.repository
+            .list_with_mounts()
+            .await
+            .map_err(|error| AppError::SkillDatabaseFailed.with_source(error))
     }
 
     /// Removes one managed Skill and every Workspace mount without touching import sources.
@@ -568,27 +452,42 @@ impl SkillLibraryService {
             .repository
             .find(skill_id)
             .await
-            .map_err(|_| AppError::SkillDatabaseFailed)?
+            .map_err(|error| AppError::SkillDatabaseFailed.with_source(error))?
         else {
             return Ok(());
         };
         let expected_relative_path = PathBuf::from("skills").join(skill_id);
-        if skill.storage_relative_path != expected_relative_path
-            && (!is_valid_folder_name(&skill.folder_name)
-                || skill.storage_relative_path != expected_relative_path.join(&skill.folder_name))
-        {
-            return Err(AppError::SkillFilesystemFailed);
+        let relative = skill
+            .storage_relative_path
+            .strip_prefix(&expected_relative_path)
+            .map_err(|error| AppError::SkillFilesystemFailed.with_source(error))?;
+        // Snapshots may be directly under the ID, in the imported folder, or in one edit revision.
+        if !relative.as_os_str().is_empty() {
+            if !is_valid_folder_name(&skill.folder_name)
+                || relative.file_name() != Some(skill.folder_name.as_ref())
+            {
+                return Err(AppError::SkillFilesystemFailed);
+            }
+            if let Some(revision) = relative
+                .parent()
+                .filter(|path| !path.as_os_str().is_empty())
+            {
+                let name = revision.to_str().ok_or(AppError::SkillFilesystemFailed)?;
+                if !name.starts_with("edit-") || !is_valid_folder_name(name) {
+                    return Err(AppError::SkillFilesystemFailed);
+                }
+            }
         }
         let managed_path = self.app_data_directory.join(expected_relative_path);
         match tokio::fs::remove_dir_all(managed_path).await {
             Ok(()) => {}
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(_) => return Err(AppError::SkillFilesystemFailed),
+            Err(error) => return Err(AppError::SkillFilesystemFailed.with_source(error)),
         }
         self.repository
             .delete(skill_id)
             .await
-            .map_err(|_| AppError::SkillDatabaseFailed)
+            .map_err(|error| AppError::SkillDatabaseFailed.with_source(error))
     }
 
     /// Mounts a Library Skill for future Tasks from one Workspace.
@@ -599,16 +498,14 @@ impl SkillLibraryService {
     ) -> Result<Skill, AppError> {
         let skill = self
             .repository
-            .list()
+            .find(skill_id)
             .await
-            .map_err(|_| AppError::SkillDatabaseFailed)?
-            .into_iter()
-            .find(|skill| skill.id == skill_id)
+            .map_err(|error| AppError::SkillDatabaseFailed.with_source(error))?
             .ok_or(AppError::InvalidSkill)?;
         self.repository
-            .mount(workspace_id, &skill, current_time_ms()?)
+            .mount(workspace_id, &skill, now_ms()?)
             .await
-            .map_err(|_| AppError::SkillDatabaseFailed)?;
+            .map_err(|error| AppError::SkillDatabaseFailed.with_source(error))?;
         Ok(skill)
     }
 
@@ -621,7 +518,7 @@ impl SkillLibraryService {
         self.repository
             .unmount(workspace_id, skill_id)
             .await
-            .map_err(|_| AppError::SkillDatabaseFailed)
+            .map_err(|error| AppError::SkillDatabaseFailed.with_source(error))
     }
 
     /// Lists active Library Skills mounted to one Workspace.
@@ -632,7 +529,16 @@ impl SkillLibraryService {
         self.repository
             .list_for_workspace(workspace_id)
             .await
-            .map_err(|_| AppError::SkillDatabaseFailed)
+            .map_err(|error| AppError::SkillDatabaseFailed.with_source(error))
+    }
+}
+
+/// Cleanup cannot undo a published skill. Keep diagnostic messages free of local paths.
+async fn close_staging(temp: tempfile::TempDir) {
+    match tokio::task::spawn_blocking(move || temp.close()).await {
+        Ok(Ok(())) => {}
+        Ok(Err(error)) if error.kind() == std::io::ErrorKind::NotFound => {}
+        _ => eprintln!("Could not remove temporary skill files"),
     }
 }
 
@@ -648,24 +554,27 @@ fn read_editor_directory(root: &Path) -> Result<EditorSkillFiles, AppError> {
     let mut text_bytes = 0;
     while let Some(directory) = pending.pop() {
         if std::fs::symlink_metadata(&directory)
-            .map_err(|_| AppError::SkillFilesystemFailed)?
+            .map_err(|error| AppError::SkillFilesystemFailed.with_source(error))?
             .file_type()
             .is_symlink()
         {
             return Err(AppError::InvalidSkill);
         }
-        for entry in std::fs::read_dir(directory).map_err(|_| AppError::SkillFilesystemFailed)? {
-            let entry = entry.map_err(|_| AppError::SkillFilesystemFailed)?;
+        for entry in std::fs::read_dir(directory)
+            .map_err(|error| AppError::SkillFilesystemFailed.with_source(error))?
+        {
+            let entry =
+                entry.map_err(|error| AppError::SkillFilesystemFailed.with_source(error))?;
             let path = entry.path();
             let relative = path
                 .strip_prefix(root)
-                .map_err(|_| AppError::InvalidSkill)?
+                .map_err(|error| AppError::InvalidSkill.with_source(error))?
                 .to_str()
                 .ok_or(AppError::InvalidSkill)?
                 .replace(std::path::MAIN_SEPARATOR, "/");
             let kind = entry
                 .file_type()
-                .map_err(|_| AppError::SkillFilesystemFailed)?;
+                .map_err(|error| AppError::SkillFilesystemFailed.with_source(error))?;
             if kind.is_symlink() || relative.len() > 240 {
                 return Err(AppError::InvalidSkill);
             }
@@ -675,10 +584,10 @@ fn read_editor_directory(root: &Path) -> Result<EditorSkillFiles, AppError> {
             } else if kind.is_file() {
                 let mut bytes = Vec::new();
                 std::fs::File::open(path)
-                    .map_err(|_| AppError::SkillFilesystemFailed)?
+                    .map_err(|error| AppError::SkillFilesystemFailed.with_source(error))?
                     .take(1024 * 1024 + 1)
                     .read_to_end(&mut bytes)
-                    .map_err(|_| AppError::SkillFilesystemFailed)?;
+                    .map_err(|error| AppError::SkillFilesystemFailed.with_source(error))?;
                 let editable = bytes.len() <= 1024 * 1024
                     && !bytes.contains(&0)
                     && text_bytes + bytes.len() <= 10 * 1024 * 1024;
@@ -770,7 +679,8 @@ fn is_portable_file_component(name: &str) -> bool {
 /// Supports plain and quoted single-line frontmatter values without altering saved Markdown.
 fn parse_editor_scalar(value: &str) -> Result<String, AppError> {
     if value.starts_with('"') {
-        return serde_json::from_str::<String>(value).map_err(|_| AppError::InvalidSkill);
+        return serde_json::from_str::<String>(value)
+            .map_err(|error| AppError::InvalidSkill.with_source(error));
     }
     if value.starts_with('\'') {
         return value
@@ -803,80 +713,20 @@ fn parse_skill_metadata(manifest: &str) -> Result<(String, String), AppError> {
     }
 }
 
-/// Finds the root Skill first, otherwise the independently installable Skills under `skills/`.
-async fn collect_git_skill_candidates(
-    repository_path: &Path,
-    repository_name: &str,
-) -> Result<Vec<(PathBuf, String, String, String)>, AppError> {
-    let root_manifest_path = repository_path.join("SKILL.md");
-    if tokio::fs::symlink_metadata(&root_manifest_path)
-        .await
-        .is_ok_and(|metadata| metadata.is_file())
-    {
-        let manifest = tokio::fs::read_to_string(root_manifest_path)
-            .await
-            .map_err(|_| AppError::InvalidSkill)?;
-        let (display_name, description) = parse_skill_metadata(&manifest)?;
-        let folder_name =
-            folder_name_from_display_name(repository_name).ok_or(AppError::InvalidSkill)?;
-        return Ok(vec![(
-            repository_path.to_path_buf(),
-            folder_name,
-            display_name,
-            description,
-        )]);
-    }
-
-    let mut directories = tokio::fs::read_dir(repository_path.join("skills"))
-        .await
-        .map_err(|_| AppError::InvalidSkill)?;
-    let mut candidates = Vec::new();
-    while let Some(entry) = directories
-        .next_entry()
-        .await
-        .map_err(|_| AppError::SkillFilesystemFailed)?
-    {
-        if !entry
-            .file_type()
-            .await
-            .map_err(|_| AppError::SkillFilesystemFailed)?
-            .is_dir()
-        {
-            continue;
-        }
-        let manifest_path = entry.path().join("SKILL.md");
-        if !tokio::fs::symlink_metadata(&manifest_path)
-            .await
-            .is_ok_and(|metadata| metadata.is_file())
-        {
-            continue;
-        }
-        let manifest = tokio::fs::read_to_string(manifest_path)
-            .await
-            .map_err(|_| AppError::InvalidSkill)?;
-        let (display_name, description) = parse_skill_metadata(&manifest)?;
-        let folder_name =
-            folder_name_from_display_name(&display_name).ok_or(AppError::InvalidSkill)?;
-        candidates.push((entry.path(), folder_name, display_name, description));
-    }
-    candidates.sort_by(|left, right| left.1.cmp(&right.1));
-    if candidates.is_empty() {
-        return Err(AppError::InvalidSkill);
-    }
-    Ok(candidates)
-}
-
 /// Recursively copies regular Skill files while rejecting links that can escape the source.
 fn copy_skill_directory(
     source: &std::path::Path,
     target: &std::path::Path,
 ) -> Result<(), AppError> {
-    std::fs::create_dir_all(target).map_err(|_| AppError::SkillFilesystemFailed)?;
-    for entry in std::fs::read_dir(source).map_err(|_| AppError::SkillFilesystemFailed)? {
-        let entry = entry.map_err(|_| AppError::SkillFilesystemFailed)?;
+    std::fs::create_dir_all(target)
+        .map_err(|error| AppError::SkillFilesystemFailed.with_source(error))?;
+    for entry in std::fs::read_dir(source)
+        .map_err(|error| AppError::SkillFilesystemFailed.with_source(error))?
+    {
+        let entry = entry.map_err(|error| AppError::SkillFilesystemFailed.with_source(error))?;
         let file_type = entry
             .file_type()
-            .map_err(|_| AppError::SkillFilesystemFailed)?;
+            .map_err(|error| AppError::SkillFilesystemFailed.with_source(error))?;
         let destination = target.join(entry.file_name());
         if entry.file_name() == ".git" {
             continue;
@@ -888,19 +738,10 @@ fn copy_skill_directory(
             copy_skill_directory(&entry.path(), &destination)?;
         } else if file_type.is_file() {
             std::fs::copy(entry.path(), destination)
-                .map_err(|_| AppError::SkillFilesystemFailed)?;
+                .map_err(|error| AppError::SkillFilesystemFailed.with_source(error))?;
         }
     }
     Ok(())
-}
-
-/// Returns a positive Unix millisecond timestamp for Skill ordering and identifiers.
-fn current_time_ms() -> Result<i64, AppError> {
-    let milliseconds = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_err(|_| AppError::SkillFilesystemFailed)?
-        .as_millis();
-    i64::try_from(milliseconds).map_err(|_| AppError::SkillFilesystemFailed)
 }
 
 #[cfg(test)]
@@ -908,7 +749,7 @@ mod tests {
     use super::SkillLibraryService;
     use crate::db::connection::connect_sqlite;
     use crate::db::migration::Migrator;
-    use crate::domain::workspace::{NewWorkspace, WorkspaceSourceKind};
+    use crate::models::domain::workspace::{NewWorkspace, WorkspaceSourceKind};
     use crate::repositories::skill::SkillRepository;
     use crate::repositories::workspace::WorkspaceRepository;
     use sea_orm_migration::MigratorTrait;
@@ -959,6 +800,22 @@ mod tests {
                 .mount_to_workspace("workspace-1", &skill.id)
                 .await
                 .expect("Skill should mount");
+            assert_eq!(
+                service.list_with_mounts().await.unwrap(),
+                vec![(skill.clone(), vec!["workspace-1".to_string()])]
+            );
+            service
+                .unmount_from_workspace("workspace-1", &skill.id)
+                .await
+                .unwrap();
+            assert_eq!(
+                service.list_with_mounts().await.unwrap(),
+                vec![(skill.clone(), vec![])]
+            );
+            service
+                .mount_to_workspace("workspace-1", &skill.id)
+                .await
+                .unwrap();
             let managed_path = root.join("app-data").join(&skill.storage_relative_path);
 
             service
@@ -969,11 +826,13 @@ mod tests {
             assert!(source.join("SKILL.md").is_file());
             assert!(!managed_path.exists());
             assert!(service.list().await.expect("Skills should list").is_empty());
-            assert!(repository
-                .list_for_workspace("workspace-1")
-                .await
-                .expect("Workspace mounts should list")
-                .is_empty());
+            assert!(
+                repository
+                    .list_for_workspace("workspace-1")
+                    .await
+                    .expect("Workspace mounts should list")
+                    .is_empty()
+            );
             service
                 .remove(&skill.id)
                 .await
@@ -1139,29 +998,41 @@ mod tests {
                 "SKILL.md".into(),
                 "---\nname: \ndescription: \n---\n".into(),
             );
-            assert!(service
-                .save_editor_skill(
-                    draft.files,
-                    draft.directories,
-                    Some(&skill.id),
-                    Default::default()
-                )
-                .await
-                .is_err());
+            assert!(
+                service
+                    .save_editor_skill(
+                        draft.files,
+                        draft.directories,
+                        Some(&skill.id),
+                        Default::default()
+                    )
+                    .await
+                    .is_err()
+            );
             assert_eq!(
                 service.read_editor_skill(&skill.id).await.unwrap().files["SKILL.md"],
                 "---\nname: renamed\ndescription: After\n---\n"
             );
             let current = service.read_editor_skill(&skill.id).await.unwrap();
-            assert!(service
-                .save_editor_skill(
-                    current.files,
-                    current.directories,
-                    Some(&skill.id),
-                    std::collections::BTreeMap::from([("escape".into(), "../db.sqlite".into())])
-                )
+            assert!(
+                service
+                    .save_editor_skill(
+                        current.files,
+                        current.directories,
+                        Some(&skill.id),
+                        std::collections::BTreeMap::from([(
+                            "escape".into(),
+                            "../db.sqlite".into()
+                        )])
+                    )
+                    .await
+                    .is_err()
+            );
+            service
+                .remove(&saved.id)
                 .await
-                .is_err());
+                .expect("edited Skill should be removable");
+            assert!(!saved_path.exists());
             database.close().await.unwrap();
             std::fs::remove_dir_all(root).unwrap();
         });
@@ -1225,7 +1096,7 @@ mod tests {
                         service
                             .create_editor_skill(files.clone(), vec![path.to_string()])
                             .await,
-                        Err(crate::error::AppError::InvalidSkill)
+                        Err(crate::errors::AppError::InvalidSkill)
                     ),
                     "invalid directory: {path}"
                 );
@@ -1234,7 +1105,7 @@ mod tests {
                 assert!(
                     matches!(
                         service.create_editor_skill(invalid, Vec::new()).await,
-                        Err(crate::error::AppError::InvalidSkill)
+                        Err(crate::errors::AppError::InvalidSkill)
                     ),
                     "{path}"
                 );
@@ -1243,13 +1114,34 @@ mod tests {
                 "SKILL.md".to_string(),
                 "---\nname: ../escape\ndescription: test\n---".to_string(),
             )]);
-            assert!(service
-                .create_editor_skill(invalid_manifest, Vec::new())
-                .await
-                .is_err());
+            assert!(
+                service
+                    .create_editor_skill(invalid_manifest, Vec::new())
+                    .await
+                    .is_err()
+            );
             database.close().await.expect("close");
             std::fs::remove_dir_all(root).expect("cleanup");
         });
+    }
+
+    #[test]
+    fn cancellation_belongs_only_to_the_active_git_operation() {
+        let temp = tempfile::tempdir().unwrap();
+        let service = SkillLibraryService::new(
+            SkillRepository::new(Default::default()),
+            temp.path().to_owned(),
+        );
+        let current = service.begin_git().unwrap();
+        assert_eq!(
+            service.begin_git().unwrap_err(),
+            crate::errors::AppError::SkillGitBusy
+        );
+        service.clone().cancel_git();
+        assert!(current.load(Ordering::Acquire));
+        drop(current);
+        let next = service.begin_git().unwrap();
+        assert!(!next.load(Ordering::Acquire));
     }
 
     #[test]
@@ -1300,6 +1192,13 @@ mod tests {
                 root.join("app-data"),
             );
 
+            let empty = root.join("empty");
+            std::fs::create_dir(&empty).unwrap();
+            assert!(std::process::Command::new("git").arg("init").current_dir(&empty).status().unwrap().success());
+            assert!(service.import_git_repository(empty.to_string_lossy().to_string()).await.is_err());
+            let staging = root.join("app-data/skill-staging");
+            assert!(!staging.exists() || std::fs::read_dir(staging).unwrap().next().is_none());
+
             let imported = service
                 .import_git_repository(source.to_string_lossy().to_string())
                 .await
@@ -1339,6 +1238,13 @@ mod tests {
                     .expect("git should run")
                     .success());
             }
+
+            use sea_orm::ConnectionTrait;
+            database.execute_unprepared("CREATE TRIGGER reject_update BEFORE UPDATE ON skills BEGIN SELECT RAISE(FAIL, 'test'); END;").await.unwrap();
+            assert!(service.update_git_skill(&skill.id).await.is_err());
+            assert!(std::fs::read_to_string(managed.join("SKILL.md")).unwrap().contains("Use the repository."));
+            assert!(!managed.with_extension("backup").exists());
+            database.execute_unprepared("DROP TRIGGER reject_update").await.unwrap();
 
             let updated = service
                 .update_git_skill(&skill.id)
@@ -1390,12 +1296,14 @@ mod tests {
                     "test skill collection",
                 ],
             ] {
-                assert!(std::process::Command::new("git")
-                    .args(arguments)
-                    .current_dir(&source)
-                    .status()
-                    .expect("git should run")
-                    .success());
+                assert!(
+                    std::process::Command::new("git")
+                        .args(arguments)
+                        .current_dir(&source)
+                        .status()
+                        .expect("git should run")
+                        .success()
+                );
             }
             let database_path = root.join("theoria.sqlite3");
             let database =
@@ -1448,12 +1356,14 @@ mod tests {
                     "update collection skill",
                 ],
             ] {
-                assert!(std::process::Command::new("git")
-                    .args(arguments)
-                    .current_dir(&source)
-                    .status()
-                    .expect("git should run")
-                    .success());
+                assert!(
+                    std::process::Command::new("git")
+                        .args(arguments)
+                        .current_dir(&source)
+                        .status()
+                        .expect("git should run")
+                        .success()
+                );
             }
             let design_skill = imported
                 .iter()
