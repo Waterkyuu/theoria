@@ -1,12 +1,12 @@
-import { BenchmarkDetail } from "../pages/benchmark-runs/index";
-import { BenchmarkLibrary } from "../pages/benchmark/index";
-import { page } from "../stores/desktop";
-import { Settings } from "../pages/settings/index";
-import { Board } from "../pages/board/index";
-import { SkillLibrary } from "../pages/skills/index";
-import { Agents } from "../pages/agents/index";
-import { Compose } from "../pages/work/index";
-import { WorkDetail } from "../pages/work-results/index";
+import { BenchmarkDetail } from "~/pages/benchmark-runs/index";
+import { BenchmarkLibrary } from "~/pages/benchmark/index";
+import { page } from "~/stores/desktop";
+import { Settings } from "~/pages/settings/index";
+import { Board } from "~/pages/board/index";
+import { SkillLibrary } from "~/pages/skills/index";
+import { Agents } from "~/pages/agents/index";
+import { Compose } from "~/pages/work/index";
+import { WorkDetail } from "~/pages/work-results/index";
 
 const Screen = () => {
 	const current = page();

@@ -100,6 +100,9 @@ export { xxx, xxx };
 
 ### Imports
 
+Use `~/` for imports across source directories, such as `~/types/work`. Keep
+relative imports for siblings and page-local components.
+
 1. Do not add blank lines between imports at the top of a file. The following examples show the incorrect and preferred approaches:
 
 ```tsx
