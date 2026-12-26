@@ -4,13 +4,15 @@ Describe the user-visible outcome and the reason for this change.
 
 ## Validation
 
-Run the checks in `src/AGENTS.md` from the repository root.
+Run the checks in `src/AGENTS.md` and `ext/AGENTS.md` from the repository root.
 
 - [ ] `cargo fmt --all -- --check`
 - [ ] `cargo clippy --locked --all-targets --all-features -- -D warnings`
 - [ ] `cargo test --locked --all-features` with `RUST_TEST_THREADS=2`
 - [ ] `cargo check --locked --all-targets --all-features`
-- [ ] `cargo build --locked --bin Theoria`
+- [ ] `bun run check`
+- [ ] `bun run test`
+- [ ] `bun run build`
 
 ## Risk review
 
