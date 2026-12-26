@@ -1,16 +1,9 @@
-use crate::adapters::process::{AgentProcessAdapter, AgentProcessStates};
-use crate::error::AppError;
+use crate::errors::AppError;
+use crate::libs::process::{AgentProcessAdapter, AgentProcessStates};
 use std::sync::mpsc::{self, RecvTimeoutError, SyncSender};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
-
-/// Reads one snapshot of supported local Agent processes.
-pub(crate) fn check_agent_processes(
-    adapter: &mut impl AgentProcessAdapter,
-) -> Result<AgentProcessStates, AppError> {
-    adapter.check_processes()
-}
 
 /// Owns the reusable process source, latest snapshot, and application-lifetime worker thread.
 pub(crate) struct AgentProcessMonitor {
@@ -32,30 +25,35 @@ impl AgentProcessMonitor {
         interval: Duration,
         mut on_change: impl FnMut(AgentProcessStates) + Send + 'static,
     ) -> Result<Self, AppError> {
-        let initial_states = check_agent_processes(&mut adapter)?;
+        let initial_states = adapter.check_processes()?;
         let current_states = Arc::new(Mutex::new(initial_states));
         let worker_states = Arc::clone(&current_states);
         let (stop_sender, stop_receiver) = mpsc::sync_channel(1);
-        let worker = thread::spawn(move || loop {
-            match stop_receiver.recv_timeout(interval) {
-                Ok(()) | Err(RecvTimeoutError::Disconnected) => break,
-                Err(RecvTimeoutError::Timeout) => {}
-            }
+        let worker = thread::Builder::new()
+            .name("agent-process-monitor".into())
+            .spawn(move || {
+                loop {
+                    match stop_receiver.recv_timeout(interval) {
+                        Ok(()) | Err(RecvTimeoutError::Disconnected) => break,
+                        Err(RecvTimeoutError::Timeout) => {}
+                    }
 
-            let Ok(next_states) = check_agent_processes(&mut adapter) else {
-                continue;
-            };
-            let Ok(mut stored_states) = worker_states.lock() else {
-                break;
-            };
-            if *stored_states == next_states {
-                continue;
-            }
+                    let Ok(next_states) = adapter.check_processes() else {
+                        continue;
+                    };
+                    let Ok(mut stored_states) = worker_states.lock() else {
+                        break;
+                    };
+                    if *stored_states == next_states {
+                        continue;
+                    }
 
-            *stored_states = next_states;
-            drop(stored_states);
-            on_change(next_states);
-        });
+                    *stored_states = next_states;
+                    drop(stored_states);
+                    on_change(next_states);
+                }
+            })
+            .map_err(|error| AppError::ProcessProbeFailed.with_source(error))?;
 
         Ok(Self {
             current_states,
@@ -68,6 +66,9 @@ impl AgentProcessMonitor {
     ///
     /// For example, immediately after startup this returns the snapshot read by [`Self::start`].
     pub(crate) fn current_states(&self) -> Result<AgentProcessStates, AppError> {
+        if self.worker.as_ref().is_some_and(JoinHandle::is_finished) {
+            return Err(AppError::ProcessProbeFailed);
+        }
         self.current_states
             .lock()
             .map(|states| *states)
@@ -77,9 +78,15 @@ impl AgentProcessMonitor {
 
 impl Drop for AgentProcessMonitor {
     fn drop(&mut self) {
-        let _ = self.stop_sender.send(());
-        if let Some(worker) = self.worker.take() {
-            let _ = worker.join();
+        if self.stop_sender.send(()).is_err() {
+            eprintln!("Process monitor stopped before shutdown");
+        }
+        if self
+            .worker
+            .take()
+            .is_some_and(|worker| worker.join().is_err())
+        {
+            eprintln!("Process monitor worker panicked");
         }
     }
 }
@@ -87,8 +94,8 @@ impl Drop for AgentProcessMonitor {
 #[cfg(test)]
 mod tests {
     use super::AgentProcessMonitor;
-    use crate::adapters::process::{AgentProcessAdapter, AgentProcessStates};
-    use crate::error::AppError;
+    use crate::errors::AppError;
+    use crate::libs::process::{AgentProcessAdapter, AgentProcessStates};
     use std::collections::VecDeque;
     use std::sync::mpsc;
     use std::time::Duration;
@@ -110,6 +117,21 @@ mod tests {
     }
 
     #[test]
+    fn reports_a_disconnected_monitor_instead_of_returning_stale_state() {
+        let (stop_sender, receiver) = mpsc::sync_channel(1);
+        drop(receiver);
+        let monitor = AgentProcessMonitor {
+            current_states: Default::default(),
+            stop_sender,
+            worker: Some(std::thread::spawn(|| ())),
+        };
+        while !monitor.worker.as_ref().unwrap().is_finished() {
+            std::thread::yield_now();
+        }
+        assert_eq!(monitor.current_states(), Err(AppError::ProcessProbeFailed));
+    }
+
+    #[test]
     fn emits_only_when_the_process_snapshot_changes() {
         let stopped = AgentProcessStates::default();
         let started = AgentProcessStates {
@@ -123,7 +145,7 @@ mod tests {
         let (event_sender, event_receiver) = mpsc::channel();
         let monitor =
             AgentProcessMonitor::start(adapter, Duration::from_millis(5), move |states| {
-                let _ = event_sender.send(states);
+                event_sender.send(states).expect("pending monitor test");
             })
             .expect("the initial fake snapshot should succeed");
 
@@ -131,9 +153,11 @@ mod tests {
             event_receiver.recv_timeout(Duration::from_millis(100)),
             Ok(started)
         );
-        assert!(event_receiver
-            .recv_timeout(Duration::from_millis(20))
-            .is_err());
+        assert!(
+            event_receiver
+                .recv_timeout(Duration::from_millis(20))
+                .is_err()
+        );
         assert_eq!(monitor.current_states(), Ok(started));
     }
 }

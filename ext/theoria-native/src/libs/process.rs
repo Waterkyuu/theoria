@@ -1,9 +1,10 @@
-use crate::error::AppError;
-use crate::platform::process::running_process_names;
-use std::io::Read;
+use crate::errors::AppError;
+use crate::utils::process::running_process_names;
+use std::io::{BufRead, BufReader, Read};
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::SyncSender;
 use std::time::{Duration, Instant};
 use sysinfo::System;
 
@@ -93,36 +94,92 @@ where
     states
 }
 
+/// Stop at the first malformed record so a trailing fragment cannot become a new event.
+pub(super) fn read_stream_events(
+    stdout: impl Read,
+    sender: SyncSender<Result<String, AppError>>,
+    failure: AppError,
+) {
+    const MAX_EVENT_BYTES: u64 = 1024 * 1024;
+    let mut reader = BufReader::new(stdout);
+    loop {
+        let mut bytes = Vec::new();
+        let event = match reader
+            .by_ref()
+            .take(MAX_EVENT_BYTES + 1)
+            .read_until(b'\n', &mut bytes)
+        {
+            Ok(0) => break,
+            Ok(_) if bytes.len() as u64 > MAX_EVENT_BYTES => Err(failure.clone()),
+            Ok(_) => String::from_utf8(bytes).map_err(|error| failure.clone().with_source(error)),
+            Err(error) => Err(failure.clone().with_source(error)),
+        };
+        let failed = event.is_err();
+        if sender.send(event).is_err() || failed {
+            break;
+        }
+    }
+}
+
+/// A child may exit on its own between reading its last event and requesting shutdown.
+pub(super) fn terminate_child(child: &mut Child, failure: AppError) -> Result<(), AppError> {
+    match child.kill() {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::InvalidInput => {}
+        Err(error) => return Err(failure.with_source(error)),
+    }
+    child.wait().map_err(|error| failure.with_source(error))?;
+    Ok(())
+}
+
+/// A process outcome that callers can classify without inspecting command output.
+#[derive(Debug)]
+pub(crate) enum CommandFailure {
+    Io(std::io::Error),
+    Cancelled,
+    TimedOut,
+    Failed,
+}
+
+impl From<CommandFailure> for AppError {
+    fn from(error: CommandFailure) -> Self {
+        match error {
+            CommandFailure::Io(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                Self::BenchmarkVerifierUnavailable.with_source(error)
+            }
+            CommandFailure::Io(error) => Self::WorkerFailed.with_source(error),
+            CommandFailure::Cancelled | CommandFailure::TimedOut | CommandFailure::Failed => {
+                Self::WorkerFailed
+            }
+        }
+    }
+}
+
 /// Drains bounded output and always reaps owned children; quiet jobs do not retain terminal logs.
 pub(crate) fn run_owned_command(
     command: &mut Command,
     timeout: Duration,
     cancelled: &AtomicBool,
-) -> Result<Vec<u8>, AppError> {
+) -> Result<Vec<u8>, CommandFailure> {
     if cancelled.load(Ordering::Acquire) {
-        return Err(AppError::WorkerFailed);
+        return Err(CommandFailure::Cancelled);
+    }
+    if timeout.is_zero() {
+        return Err(CommandFailure::TimedOut);
     }
     let mut child = command
         .stdin(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
-        .map_err(|error| {
-            if error.kind() == std::io::ErrorKind::NotFound {
-                AppError::BenchmarkVerifierUnavailable
-            } else {
-                AppError::WorkerFailed
-            }
-        })?;
+        .map_err(CommandFailure::Io)?;
     let reader = child.stdout.take().map(|mut stdout| {
         std::thread::spawn(move || {
             let mut retained = Vec::new();
             let mut buffer = [0; 4096];
             loop {
-                let read = stdout
-                    .read(&mut buffer)
-                    .map_err(|_| AppError::WorkerFailed)?;
+                let read = stdout.read(&mut buffer).map_err(CommandFailure::Io)?;
                 if read == 0 {
-                    return Ok::<_, AppError>(retained);
+                    return Ok::<_, CommandFailure>(retained);
                 }
                 let remaining = (256 * 1024 + 1usize).saturating_sub(retained.len());
                 retained.extend_from_slice(&buffer[..read.min(remaining)]);
@@ -136,17 +193,18 @@ pub(crate) fn run_owned_command(
                 break if status.success() {
                     Ok(())
                 } else {
-                    Err(AppError::WorkerFailed)
-                }
+                    Err(CommandFailure::Failed)
+                };
             }
-            Err(_) => {
-                child.kill().map_err(|_| AppError::WorkerFailed)?;
-                child.wait().map_err(|_| AppError::WorkerFailed)?;
-                break Err(AppError::WorkerFailed);
+            Err(error) => {
+                child.kill().map_err(CommandFailure::Io)?;
+                child.wait().map_err(CommandFailure::Io)?;
+                break Err(CommandFailure::Io(error));
             }
             Ok(None) => {}
         }
-        if cancelled.load(Ordering::Acquire) || Instant::now() >= deadline {
+        let stopped = cancelled.load(Ordering::Acquire);
+        if stopped || Instant::now() >= deadline {
             // Give cooperative runners time to clean up before reaping an owned process.
             let pid = sysinfo::Pid::from_u32(child.id());
             let mut system = sysinfo::System::new();
@@ -159,27 +217,27 @@ pub(crate) fn run_owned_command(
                 .process(pid)
                 .is_some_and(|process| process.kill_with(sysinfo::Signal::Term).unwrap_or(false));
             if !signalled {
-                child.kill().map_err(|_| AppError::WorkerFailed)?;
+                child.kill().map_err(CommandFailure::Io)?;
             }
             let cleanup_deadline = Instant::now() + Duration::from_secs(15);
-            while child
-                .try_wait()
-                .map_err(|_| AppError::WorkerFailed)?
-                .is_none()
-            {
+            while child.try_wait().map_err(CommandFailure::Io)?.is_none() {
                 if Instant::now() >= cleanup_deadline {
-                    child.kill().map_err(|_| AppError::WorkerFailed)?;
+                    child.kill().map_err(CommandFailure::Io)?;
                     break;
                 }
                 std::thread::sleep(Duration::from_millis(50));
             }
-            child.wait().map_err(|_| AppError::WorkerFailed)?;
-            break Err(AppError::WorkerFailed);
+            child.wait().map_err(CommandFailure::Io)?;
+            break Err(if stopped {
+                CommandFailure::Cancelled
+            } else {
+                CommandFailure::TimedOut
+            });
         }
         std::thread::sleep(Duration::from_millis(50));
     };
     let output = reader
-        .map(|reader| reader.join().map_err(|_| AppError::WorkerFailed))
+        .map(|reader| reader.join().map_err(|_| CommandFailure::Failed))
         .transpose()?
         .transpose()?
         .unwrap_or_default();
@@ -228,11 +286,42 @@ mod tests {
         assert!(!states.opencode);
         assert!(!states.workbuddy);
     }
+
+    #[test]
+    fn unavailable_executables_retain_the_original_error() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut command = std::process::Command::new(directory.path().join("missing-command"));
+        let error = super::run_owned_command(
+            &mut command,
+            std::time::Duration::from_secs(1),
+            &std::sync::atomic::AtomicBool::new(false),
+        )
+        .unwrap_err();
+        let error = super::AppError::from(error);
+        assert_eq!(error.kind(), &super::AppError::BenchmarkVerifierUnavailable);
+        assert!(std::error::Error::source(&error).is_some());
+    }
+
+    #[test]
+    fn distinguishes_cancellation_from_timeout() {
+        use std::{process::Command, sync::atomic::AtomicBool, time::Duration};
+        let mut command = Command::new("git");
+        command
+            .args(["help", "-a"])
+            .stdout(std::process::Stdio::null());
+        let stopped =
+            super::run_owned_command(&mut command, Duration::ZERO, &AtomicBool::new(true));
+        let expired =
+            super::run_owned_command(&mut command, Duration::ZERO, &AtomicBool::new(false));
+        assert!(matches!(stopped, Err(super::CommandFailure::Cancelled)));
+        assert!(matches!(expired, Err(super::CommandFailure::TimedOut)));
+    }
+
     #[test]
     fn cancelling_an_owned_process_reaps_it_without_waiting_for_its_timeout() {
         use std::sync::{
-            atomic::{AtomicBool, Ordering},
             Arc,
+            atomic::{AtomicBool, Ordering},
         };
         use std::time::{Duration, Instant};
         let root =
@@ -261,12 +350,15 @@ mod tests {
                 .stdout(std::process::Stdio::null());
             super::run_owned_command(&mut command, Duration::from_secs(60), &stopped)
         });
-        let deadline = Instant::now() + Duration::from_secs(5);
+        let deadline = Instant::now() + Duration::from_secs(20);
         while !ready.exists() && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(10));
         }
         cancellation.store(true, Ordering::Release);
-        assert!(worker.join().expect("worker").is_err());
+        assert!(matches!(
+            worker.join().expect("worker"),
+            Err(super::CommandFailure::Cancelled)
+        ));
         assert!(
             ready.exists(),
             "the real child must have started before cancellation"
