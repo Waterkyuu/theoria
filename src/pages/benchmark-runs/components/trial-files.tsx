@@ -5,20 +5,10 @@ import { Action, Caption } from "~/components/ui/controls";
 import { t } from "nsh/i18n";
 import { useOperation } from "~/hooks/use-benchmark";
 
-type Artifact = {
-	/** Path relative to the trial workspace. */
-	path: string;
-	/** Type of file change. */
-	change: string;
-	/** File size in bytes. */
-	sizeBytes: number;
-};
-type Preview = Pick<Artifact, "path"> & {
-	/** Bounded UTF-8 preview for text files. */
-	text: string | null;
-	/** Preview omitted trailing content. */
-	truncated: boolean;
-};
+import type {
+	BenchmarkArtifactFile as Artifact,
+	ArtifactPreview as Preview,
+} from "theoria-native";
 
 /**
  * Files remain local. The bridge sends a bounded preview only after selection.
@@ -40,7 +30,7 @@ const TrialFiles = (props: {
 				onPress={() =>
 					open.run(
 						() => Benchmarks.artifacts(props.task, props.trial),
-						(data) => files.set(data as Artifact[]),
+						(data) => files.set(data),
 					)
 				}
 			/>
@@ -59,7 +49,7 @@ const TrialFiles = (props: {
 						open.run(
 							() =>
 								Benchmarks.artifactPreview(props.task, props.trial, file.path),
-							(value) => preview.set(value as Preview),
+							(value) => preview.set(value),
 						)
 					}
 				/>

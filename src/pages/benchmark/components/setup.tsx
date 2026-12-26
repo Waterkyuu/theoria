@@ -2,7 +2,11 @@ import { effect, signal, Text, untracked, View } from "nsh";
 import { Checkbox, NumberInput, Radio, RadioGroup } from "nsh/base";
 import { Icon } from "nsh-icon";
 import { Check } from "nsh-icon-lucide";
-import { Benchmarks } from "theoria-native";
+import {
+	Benchmarks,
+	type CommandExecution,
+	type EnvironmentAction,
+} from "theoria-native";
 import { Action, Caption, Field, Heading } from "~/components/ui/controls";
 import { notify, workspace, showRun } from "~/stores/desktop";
 import { t } from "nsh/i18n";
@@ -12,43 +16,10 @@ import { type Detail } from "~/types/benchmark";
 import { AGENTS } from "~/constants/agents";
 import { type Kind } from "~/types/work";
 
-type Dependency =
-	"missing" | "versionMismatch" | "wrongEngine" | "ready" | "unavailable";
-
-type Setup = {
-	/** Docker engine probe. */
-	docker: Dependency;
-	/** Pinned Harbor CLI probe. */
-	harbor: Dependency;
-	/** Locally cached verifier image probe. */
-	verifierImage: Dependency;
-	/** Platform-specific Docker installation page. */
-	dockerInstallUrl: string;
-};
-type Problem = {
-	/** Missing requirement. */
-	kind:
-		| "AgentNotInstalled"
-		| "AgentNotAuthenticated"
-		| "AgentCheckFailed"
-		| "AssetUnavailable"
-		| "VerifierUnavailable"
-		| "RunnerUnavailable"
-		| "EnvironmentUnavailable";
-	/** Product associated with a failed probe. */
-	agent: Kind | null;
-	/** Index of the case missing required files. */
-	position: number | null;
-};
-type Launch =
-	| {
-			/** Newly created task. */
-			id: string;
-	  }
-	| {
-			/** Failed preflight checks. */
-			issues: Problem[];
-	  };
+import type {
+	EnvironmentStatus as Setup,
+	LaunchIssue as Problem,
+} from "theoria-native";
 
 /**
  * Keep dependency installation behind explicit actions.
@@ -56,10 +27,10 @@ type Launch =
 const Environment = () => {
 	const state = signal<Setup>();
 	const check = useOperation();
-	const inspect = (action: string | null) =>
+	const inspect = (action: EnvironmentAction | null) =>
 		check.run(
 			() => Benchmarks.environment(action),
-			(env) => state.set(env as Setup),
+			(env) => state.set(env),
 		);
 	effect(() => {
 		untracked(() => inspect(null));
@@ -172,7 +143,7 @@ const Configure = (props: {
 		}));
 	const cases = doc.cases.map((item) => ({ item, selected: signal(true) }));
 	const edits = signal(false),
-		commands = signal("deny"),
+		commands = signal<CommandExecution>("deny"),
 		repetitions = signal(1);
 	const issues = signal<Problem[]>([]);
 	const start = useOperation();
@@ -208,9 +179,8 @@ const Configure = (props: {
 					},
 				}),
 			(data) => {
-				const result = data as Launch;
-				if ("id" in result) showRun(result.id);
-				else issues.set(result.issues);
+				if ("id" in data) showRun(data.id);
+				else issues.set(data.issues);
 			},
 		);
 	};
@@ -270,7 +240,7 @@ const Configure = (props: {
 					accessibilityLabel={t("evaluation.commands")}
 					class="flex-row gap-3"
 				>
-					{["deny", "ask", "allow"].map((mode, i) => (
+					{(["deny", "ask", "allow"] as const).map((mode, i) => (
 						<Radio
 							checked={commands() === mode}
 							onChange={() => commands.set(mode)}

@@ -7,111 +7,9 @@ import { report } from "~/utils/error";
 import { t } from "nsh/i18n";
 import { useOperation } from "~/hooks/use-benchmark";
 import { AGENTS } from "~/constants/agents";
-import { type Kind, type Status } from "~/types/work";
+import type { RunPage as Run } from "theoria-native";
 import { TrialFiles } from "./components/trial-files";
 
-type TrialDetail = {
-	/** Task sent to the agent. */
-	prompt: string;
-	/** Final answer if the agent finished. */
-	response: string | null;
-	/** Measurements reported by this agent. */
-	metrics: {
-		/** Total elapsed milliseconds. */
-		durationMs: number;
-		/** Total reported token count. */
-		tokens: number | null;
-		/** Number of tool invocations. */
-		toolCalls: number;
-	} | null;
-	/** Evaluation results available after scoring. */
-	report: {
-		/** Automatic checks in case order. */
-		checks: {
-			/** Check discriminant. */
-			kind: string;
-			/** Individual check verdict. */
-			passed: boolean;
-			/** Safe diagnostic identifier. */
-			message: string;
-		}[];
-	} | null;
-};
-type Trial = {
-	/** Execution cell identifier. */
-	id: string;
-	/** Experiment column. */
-	agentId: string;
-	/** Captured case name. */
-	case: string;
-	/** One-based repetition. */
-	attempt: number;
-	/** Execution lifecycle. */
-	phase: string;
-	/** Verdict or latest termination reason. */
-	status:
-		| "queued"
-		| "preparing"
-		| "running"
-		| "waiting"
-		| "waiting_permission"
-		| "collecting"
-		| "evaluating"
-		| "stopping"
-		| "finished"
-		| "completed"
-		| "failed"
-		| "stopped"
-		| "passed"
-		| "interaction_required"
-		| "cancelled"
-		| "timed_out"
-		| "agent_error"
-		| "environment_error"
-		| "evaluation_error"
-		| "interrupted";
-	/** Only the inspected cell carries full content. */
-	detail: TrialDetail | null;
-};
-type Run = {
-	/** Persisted benchmark task. */
-	id: string;
-	/** Captured benchmark name. */
-	name: string;
-	/** Published version under evaluation. */
-	versionNumber: number;
-	/** Aggregate status. */
-	status: Status;
-	/** Why the run ended early. */
-	completionReason: string | null;
-	/** Cancellation is awaiting acknowledgement. */
-	cancelRequested: boolean;
-	/** Frozen workspace permission. */
-	fileAccess: "read_only" | "allow_edits";
-	/** Frozen process permission. */
-	commandExecution: "allow" | "ask" | "deny";
-	/** Selected cases. */
-	caseCount: number;
-	/** Total cells across all pages. */
-	trialCount: number;
-	/** Current page of execution cells. */
-	trials: Trial[];
-	/** A summary for each selected product profile. */
-	agents: {
-		/** Profile column identifier. */
-		id: string;
-		/** Local agent product. */
-		kind: Kind;
-		/** User-requested model or the local default. */
-		model: string | null;
-		/** Passing cells. */
-		passed: number;
-		/** Completed cells. */
-		finished: number;
-		/** Scheduled cells. */
-		total: number;
-	}[];
-};
 /**
  * Waiting tasks remain active while permission decisions are pending.
  */
@@ -154,7 +52,7 @@ const BenchmarkDetail = (props: {
 			timer: number | undefined;
 		const poll = async () => {
 			try {
-				const next = (await Benchmarks.results(id, index, selected)) as Run;
+				const next = await Benchmarks.results(id, index, selected);
 				if (!current) return;
 				const previous = run();
 				run.set(next);
