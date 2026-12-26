@@ -1,28 +1,42 @@
-use crate::domain::agent_kind::AgentKind;
-use crate::domain::benchmark::BenchmarkMount;
-use crate::domain::benchmark_task::{
-    BenchmarkCaseExecution, BenchmarkExecutionResult, BenchmarkRunOptions, BenchmarkTaskAgent,
-    BenchmarkTaskCase, BenchmarkTaskDetail, NewBenchmarkTaskPlan,
-};
-use crate::domain::task::{Task, TaskKind, TaskPermissions, TaskStatus};
 use crate::models::benchmark::{
     self as benchmark, case as benchmark_case, evaluation as benchmark_evaluation,
     execution as benchmark_execution, mount, task as benchmark_task, task_agent, task_case,
     version,
 };
+use crate::models::domain::agent_kind::AgentKind;
+use crate::models::domain::benchmark::BenchmarkMount;
+use crate::models::domain::benchmark_task::{
+    BenchmarkCaseExecution, BenchmarkExecutionResult, BenchmarkRunOptions, BenchmarkTaskAgent,
+    BenchmarkTaskCase, BenchmarkTaskDetail, NewBenchmarkTaskPlan,
+};
+use crate::models::domain::task::{Task, TaskKind, TaskPermissions, TaskStatus};
 use crate::models::task::{self as task, permissions};
 use sea_orm::sea_query::{Expr, OnConflict, Query};
 use sea_orm::{
-    ActiveModelTrait, ActiveValue::Set, ColumnTrait, DatabaseConnection, DbErr, EntityTrait,
-    QueryFilter, QueryOrder, QuerySelect, TransactionTrait,
+    ActiveModelTrait, ActiveValue::Set, ColumnTrait, ConnectionTrait, DatabaseBackend,
+    DatabaseConnection, DbErr, EntityTrait, QueryFilter, QueryOrder, QuerySelect,
+    SqliteTransactionMode, Statement, TransactionOptions, TransactionTrait,
 };
 use std::collections::HashMap;
+
+/// A reused launch key with a different payload is distinct from a storage failure.
+#[derive(Debug)]
+pub(crate) enum PlanError {
+    Conflict,
+    Storage(DbErr),
+}
+
+impl From<DbErr> for PlanError {
+    fn from(error: DbErr) -> Self {
+        Self::Storage(error)
+    }
+}
 
 /// Transactional persistence for one top-level Benchmark Task and its execution matrix.
 #[derive(Clone)]
 pub(crate) struct BenchmarkTaskRepository {
     /// Shared SeaORM connection used for transactional task persistence.
-    database: DatabaseConnection,
+    pub(super) database: DatabaseConnection,
 }
 
 impl BenchmarkTaskRepository {
@@ -35,7 +49,7 @@ impl BenchmarkTaskRepository {
         &self,
         key: &str,
         request_json: &str,
-    ) -> Result<Option<BenchmarkTaskDetail>, DbErr> {
+    ) -> Result<Option<BenchmarkTaskDetail>, PlanError> {
         let row = benchmark_task::Entity::find()
             .filter(benchmark_task::Column::IdempotencyKey.eq(key))
             .one(&self.database)
@@ -44,16 +58,16 @@ impl BenchmarkTaskRepository {
             return Ok(None);
         };
         if row.request_json != request_json {
-            return Err(DbErr::Custom("Benchmark idempotency conflict".into()));
+            return Err(PlanError::Conflict);
         }
-        self.get(&row.task_id).await
+        Ok(self.get(&row.task_id).await?)
     }
 
     /// Writes the common Task identity and all N×M execution rows in one transaction.
     pub(crate) async fn create(
         &self,
         plan: NewBenchmarkTaskPlan,
-    ) -> Result<BenchmarkTaskDetail, DbErr> {
+    ) -> Result<BenchmarkTaskDetail, PlanError> {
         let NewBenchmarkTaskPlan {
             task,
             benchmark,
@@ -98,24 +112,37 @@ impl BenchmarkTaskRepository {
         .await?;
         permissions::ActiveModel {
             task_id: Set(task.id.clone()),
-            file_access: Set(task_permissions.file_access),
-            command_execution: Set(task_permissions.command_execution),
+            file_access: Set(task_permissions.file_access.as_str().to_owned()),
+            command_execution: Set(task_permissions.command_execution.as_str().to_owned()),
             created_at_ms: Set(task.created_at_ms),
         }
         .insert(&transaction)
         .await?;
-        benchmark_task::ActiveModel {
+        let inserted = benchmark_task::Entity::insert(benchmark_task::ActiveModel {
             task_id: Set(task.id.clone()),
             version_id: Set(benchmark.version_id.clone()),
-            idempotency_key: Set(idempotency_key),
-            request_json: Set(request_json),
+            idempotency_key: Set(idempotency_key.clone()),
+            request_json: Set(request_json.clone()),
             rerun_of_task_id: Set(rerun_of_task_id),
             result_completeness: Set("incomplete".to_string()),
             completion_reason: Set(None),
             cancel_requested: Set(false),
-        }
-        .insert(&transaction)
+        })
+        .on_conflict(
+            OnConflict::column(benchmark_task::Column::IdempotencyKey)
+                .do_nothing()
+                .to_owned(),
+        )
+        .exec_without_returning(&transaction)
         .await?;
+        if inserted == 0 {
+            // Another launch committed between the initial lookup and this transaction.
+            transaction.rollback().await?;
+            return self
+                .by_idempotency_key(&idempotency_key, &request_json)
+                .await?
+                .ok_or(PlanError::Conflict);
+        }
 
         let profiles = run_options.agent_profiles(&agent_kinds);
         for (position, profile) in profiles.iter().enumerate() {
@@ -173,7 +200,7 @@ impl BenchmarkTaskRepository {
         transaction.commit().await?;
         self.get(&task.id)
             .await?
-            .ok_or_else(|| DbErr::Custom("Created benchmark task is missing".into()))
+            .ok_or_else(|| DbErr::Custom("Created benchmark task is missing".into()).into())
     }
 
     /// Finds the one mount allowed for a Workspace and Benchmark definition.
@@ -195,6 +222,24 @@ impl BenchmarkTaskRepository {
                 pinned_at_ms: row.pinned_at_ms,
                 created_at_ms: row.created_at_ms,
             }))
+    }
+
+    /// Look up the owning case and phase without decoding any execution payloads.
+    pub(crate) async fn execution_location(
+        &self,
+        task_id: &str,
+        execution_id: &str,
+    ) -> Result<Option<(String, String)>, DbErr> {
+        benchmark_execution::Entity::find_by_id(execution_id)
+            .select_only()
+            .columns([
+                benchmark_execution::Column::TaskCaseId,
+                benchmark_execution::Column::Phase,
+            ])
+            .filter(benchmark_execution::Column::TaskId.eq(task_id))
+            .into_tuple()
+            .one(&self.database)
+            .await
     }
 
     /// Restores a Benchmark Task without loading work-task inputs.
@@ -263,9 +308,11 @@ impl BenchmarkTaskRepository {
                         .profiles
                         .get(row.position as usize)
                         .cloned()
-                        .unwrap_or_else(|| crate::domain::benchmark_task::BenchmarkAgentProfile {
-                            agent_kind: row.agent_kind.clone(),
-                            ..Default::default()
+                        .unwrap_or_else(|| {
+                            crate::models::domain::benchmark_task::BenchmarkAgentProfile {
+                                agent_kind: row.agent_kind.clone(),
+                                ..Default::default()
+                            }
                         }),
                     position: usize::try_from(row.position)
                         .map_err(|_| DbErr::Custom("Invalid agent position".into()))?,
@@ -375,110 +422,78 @@ impl BenchmarkTaskRepository {
             completion_reason: extension.completion_reason,
             cancel_requested: extension.cancel_requested,
             run_options,
-            permissions: TaskPermissions {
-                file_access: permission.file_access,
-                command_execution: permission.command_execution,
-            },
+            permissions: TaskPermissions::parse(
+                &permission.file_access,
+                &permission.command_execution,
+            )
+            .ok_or_else(|| DbErr::Custom("Invalid benchmark permissions".into()))?,
             agents,
             cases,
             executions,
         }))
     }
 
-    /// Atomically exposes an unexpected worker exit without overwriting a terminal Task.
+    /// Reconciles one failed worker or all abandoned runs on startup. A committed
+    /// cancellation remains terminal even if the worker exited before draining.
     pub(crate) async fn finalize_interrupted(
         &self,
-        task_id: &str,
+        task_id: Option<&str>,
         now: i64,
-    ) -> Result<bool, DbErr> {
+    ) -> Result<u64, DbErr> {
         let transaction = self.database.begin().await?;
-        let task_update = task::Entity::update_many()
-            .col_expr(task::Column::Status, Expr::value("failed"))
-            .col_expr(task::Column::UpdatedAtMs, Expr::value(now))
-            .filter(task::Column::Id.eq(task_id))
-            .filter(task::Column::Status.is_in(["preparing", "running", "waiting"]))
-            .exec(&transaction)
-            .await?;
-        if task_update.rows_affected == 0 {
-            transaction.commit().await?;
-            return Ok(false);
+        let mut count = 0;
+        for (cancelled, status, reason) in [
+            (true, "stopped", "cancelled"),
+            (false, "failed", "interrupted"),
+        ] {
+            let mut active = Query::select()
+                .column(task::Column::Id)
+                .from(task::Entity)
+                .and_where(task::Column::Kind.eq("benchmark"))
+                .and_where(task::Column::Status.is_in(["preparing", "running", "waiting"]))
+                .to_owned();
+            if let Some(id) = task_id {
+                active.and_where(task::Column::Id.eq(id));
+            }
+            let ids = Query::select()
+                .column(benchmark_task::Column::TaskId)
+                .from(benchmark_task::Entity)
+                .and_where(benchmark_task::Column::TaskId.in_subquery(active))
+                .and_where(benchmark_task::Column::CancelRequested.eq(cancelled))
+                .to_owned();
+            benchmark_execution::Entity::update_many()
+                .col_expr(benchmark_execution::Column::Phase, Expr::value("finished"))
+                .col_expr(
+                    benchmark_execution::Column::TerminationReason,
+                    Expr::value(reason),
+                )
+                .col_expr(benchmark_execution::Column::FinishedAtMs, Expr::value(now))
+                .filter(benchmark_execution::Column::TaskId.in_subquery(ids.clone()))
+                .filter(benchmark_execution::Column::Phase.ne("finished"))
+                .exec(&transaction)
+                .await?;
+            benchmark_task::Entity::update_many()
+                .col_expr(
+                    benchmark_task::Column::ResultCompleteness,
+                    Expr::value("incomplete"),
+                )
+                .col_expr(
+                    benchmark_task::Column::CompletionReason,
+                    Expr::value(reason),
+                )
+                .filter(benchmark_task::Column::TaskId.in_subquery(ids.clone()))
+                .exec(&transaction)
+                .await?;
+            count += task::Entity::update_many()
+                .col_expr(task::Column::Status, Expr::value(status))
+                .col_expr(task::Column::UpdatedAtMs, Expr::value(now))
+                .filter(task::Column::Id.in_subquery(ids))
+                .exec(&transaction)
+                .await?
+                .rows_affected;
         }
-        let extension_update = benchmark_task::Entity::update_many()
-            .col_expr(
-                benchmark_task::Column::ResultCompleteness,
-                Expr::value("incomplete"),
-            )
-            .col_expr(
-                benchmark_task::Column::CompletionReason,
-                Expr::value("interrupted"),
-            )
-            .filter(benchmark_task::Column::TaskId.eq(task_id))
-            .exec(&transaction)
-            .await?;
-        if extension_update.rows_affected != 1 {
-            transaction.rollback().await?;
-            return Err(DbErr::Custom("Benchmark task extension is missing".into()));
-        }
-        benchmark_execution::Entity::update_many()
-            .col_expr(benchmark_execution::Column::Phase, Expr::value("finished"))
-            .col_expr(
-                benchmark_execution::Column::TerminationReason,
-                Expr::value("interrupted"),
-            )
-            .col_expr(benchmark_execution::Column::FinishedAtMs, Expr::value(now))
-            .filter(benchmark_execution::Column::TaskId.eq(task_id))
-            .filter(benchmark_execution::Column::Phase.ne("finished"))
-            .exec(&transaction)
-            .await?;
         transaction.commit().await?;
-        Ok(true)
-    }
-
-    /// Finalizes process-owned work left active by a previous application instance.
-    pub(crate) async fn recover_interrupted(&self, now: i64) -> Result<u64, DbErr> {
-        let task_ids = task::Entity::find()
-            .select_only()
-            .column(task::Column::Id)
-            .filter(task::Column::Kind.eq("benchmark"))
-            .filter(task::Column::Status.is_in(["preparing", "running", "waiting"]))
-            .into_tuple::<String>()
-            .all(&self.database)
-            .await?;
-        if task_ids.is_empty() {
-            return Ok(0);
-        }
-        let transaction = self.database.begin().await?;
-        benchmark_execution::Entity::update_many()
-            .col_expr(benchmark_execution::Column::Phase, Expr::value("finished"))
-            .col_expr(
-                benchmark_execution::Column::TerminationReason,
-                Expr::value("interrupted"),
-            )
-            .col_expr(benchmark_execution::Column::FinishedAtMs, Expr::value(now))
-            .filter(benchmark_execution::Column::TaskId.is_in(task_ids.clone()))
-            .filter(benchmark_execution::Column::Phase.ne("finished"))
-            .exec(&transaction)
-            .await?;
-        benchmark_task::Entity::update_many()
-            .col_expr(
-                benchmark_task::Column::ResultCompleteness,
-                Expr::value("incomplete"),
-            )
-            .col_expr(
-                benchmark_task::Column::CompletionReason,
-                Expr::value("interrupted"),
-            )
-            .filter(benchmark_task::Column::TaskId.is_in(task_ids.clone()))
-            .exec(&transaction)
-            .await?;
-        task::Entity::update_many()
-            .col_expr(task::Column::Status, Expr::value("failed"))
-            .col_expr(task::Column::UpdatedAtMs, Expr::value(now))
-            .filter(task::Column::Id.is_in(task_ids.clone()))
-            .exec(&transaction)
-            .await?;
-        transaction.commit().await?;
-        Ok(task_ids.len() as u64)
+        Ok(count)
     }
 
     /// Requeues only process-interrupted cells, preserving every committed score and artifact.
@@ -545,15 +560,15 @@ impl BenchmarkTaskRepository {
     }
 
     /// Marks a newly created task as runnable after its complete plan is visible.
-    pub(crate) async fn mark_running(&self, task_id: &str, now: i64) -> Result<(), DbErr> {
-        task::Entity::update_many()
+    pub(crate) async fn mark_running(&self, task_id: &str, now: i64) -> Result<bool, DbErr> {
+        let update = task::Entity::update_many()
             .col_expr(task::Column::Status, Expr::value("running"))
             .col_expr(task::Column::UpdatedAtMs, Expr::value(now))
             .filter(task::Column::Id.eq(task_id))
             .filter(task::Column::Status.eq("preparing"))
             .exec(&self.database)
             .await?;
-        Ok(())
+        Ok(update.rows_affected == 1)
     }
 
     /// Claims one queued matrix cell so duplicate scheduler wakeups cannot start it twice.
@@ -697,51 +712,55 @@ impl BenchmarkTaskRepository {
 
     /// Derives aggregate lifecycle and completeness from the persisted matrix.
     pub(crate) async fn refresh_status(&self, task_id: &str, now: i64) -> Result<(), DbErr> {
-        let executions = benchmark_execution::Entity::find()
-            .filter(benchmark_execution::Column::TaskId.eq(task_id))
-            .all(&self.database)
+        // Acquire the writer slot before reading so a late worker cannot publish
+        // a stale aggregate over a committed cancellation or interruption.
+        let transaction = self
+            .database
+            .begin_with_options(TransactionOptions {
+                sqlite_transaction_mode: Some(SqliteTransactionMode::Immediate),
+                ..TransactionOptions::default()
+            })
             .await?;
-        if executions.is_empty() {
+        let row = transaction
+            .query_one_raw(Statement::from_sql_and_values(
+                DatabaseBackend::Sqlite,
+                "SELECT t.status, bt.cancel_requested, COUNT(e.id) AS total,
+                    COUNT(*) FILTER (WHERE e.phase = 'finished') AS finished,
+                    COUNT(*) FILTER (WHERE v.verdict IS NOT NULL
+                        OR e.termination_reason IN ('timed_out', 'agent_error')) AS countable
+             FROM tasks t
+             JOIN benchmark_tasks bt ON bt.task_id = t.id
+             LEFT JOIN benchmark_case_executions e ON e.task_id = t.id
+             LEFT JOIN benchmark_evaluations v ON v.execution_id = e.id
+             WHERE t.id = ? GROUP BY t.id",
+                [task_id.into()],
+            ))
+            .await?
+            .ok_or_else(|| DbErr::Custom("Benchmark task is missing".into()))?;
+        let total: i64 = row.try_get("", "total")?;
+        if total == 0 {
             return Err(DbErr::Custom("Benchmark task matrix is missing".into()));
         }
-        let extension = benchmark_task::Entity::find_by_id(task_id)
-            .one(&self.database)
-            .await?
-            .ok_or_else(|| DbErr::Custom("Benchmark task extension is missing".into()))?;
-        let execution_ids = executions
-            .iter()
-            .map(|execution| execution.id.clone())
-            .collect::<Vec<_>>();
-        let evaluations = benchmark_evaluation::Entity::find()
-            .filter(benchmark_evaluation::Column::ExecutionId.is_in(execution_ids))
-            .all(&self.database)
-            .await?;
-        let finished = executions
-            .iter()
-            .filter(|execution| execution.phase == "finished")
-            .count();
-        let countable = executions
-            .iter()
-            .filter(|execution| {
-                evaluations
-                    .iter()
-                    .any(|evaluation| evaluation.execution_id == execution.id)
-                    || matches!(
-                        execution.termination_reason.as_deref(),
-                        Some("timed_out" | "agent_error")
-                    )
-            })
-            .count();
-        let (status, completeness, reason) = if finished < executions.len() {
+        let current = TaskStatus::parse(&row.try_get::<String>("", "status")?)
+            .ok_or_else(|| DbErr::Custom("Invalid task status".into()))?;
+        if matches!(
+            current,
+            TaskStatus::Completed | TaskStatus::Failed | TaskStatus::Stopped
+        ) {
+            return transaction.commit().await;
+        }
+        let finished: i64 = row.try_get("", "finished")?;
+        let countable: i64 = row.try_get("", "countable")?;
+        let cancelled: bool = row.try_get("", "cancel_requested")?;
+        let (status, completeness, reason) = if finished < total {
             ("running", "incomplete", None)
-        } else if extension.cancel_requested {
+        } else if cancelled {
             ("stopped", "incomplete", Some("cancelled"))
-        } else if countable == executions.len() {
+        } else if countable == total {
             ("completed", "complete", Some("normal"))
         } else {
             ("failed", "incomplete", Some("evaluation_error"))
         };
-        let transaction = self.database.begin().await?;
         benchmark_task::Entity::update_many()
             .col_expr(
                 benchmark_task::Column::ResultCompleteness,
