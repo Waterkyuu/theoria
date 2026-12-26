@@ -20,9 +20,7 @@ import { type Agent, type Task } from "../../../types/work";
  */
 const FollowUp = (
 	props: {
-		/**
-		 * Task receiving the follow-up message.
-		 */
+		/** Task receiving the follow-up message. */
 		id: string;
 	} & Pick<Task, "agents">,
 ) => {

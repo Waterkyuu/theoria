@@ -4,21 +4,13 @@ import { Icon } from "nsh-icon";
 import { CircleCheck } from "nsh-icon-lucide";
 
 type PermissionProps = {
-	/**
-	 * Group label placed above the available settings.
-	 */
+	/** Group label placed above the available settings. */
 	title: string;
-	/**
-	 * Selected policy identifier for this group.
-	 */
+	/** Selected policy identifier for this group. */
 	selected: string;
-	/**
-	 * Native policy identifiers paired with localized labels.
-	 */
+	/** Native policy identifiers paired with localized labels. */
 	values: [string, string][];
-	/**
-	 * Change only the current policy group.
-	 */
+	/** Change only the current policy group. */
 	choose: (value: string) => void;
 };
 

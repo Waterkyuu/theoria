@@ -23,9 +23,7 @@ import { Summary, Transcript } from "./components/task-comparison";
 import { FollowUp } from "./components/follow-up";
 
 type DetailProps = {
-	/**
-	 * Persisted task identifier selected by the sidebar.
-	 */
+	/** Persisted task identifier selected by the sidebar. */
 	id: string;
 };
 

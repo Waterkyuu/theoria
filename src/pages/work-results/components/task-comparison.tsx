@@ -17,24 +17,16 @@ import { AGENTS } from "../../../constants/agents";
 import { type Agent, type Status, type Task } from "../../../types/work";
 
 type TranscriptProps = {
-	/**
-	 * Session shown in this independent panel.
-	 */
+	/** Session shown in this independent panel. */
 	agent: Agent;
 };
 
 type SummaryProps = Pick<Task, "agents"> & {
-	/**
-	 * Whether the transcript panel is hidden.
-	 */
+	/** Whether the transcript panel is hidden. */
 	expanded: boolean;
-	/**
-	 * Switch between full and split views.
-	 */
+	/** Switch between full and split views. */
 	resize: () => void;
-	/**
-	 * Return to transcripts alone.
-	 */
+	/** Return to transcripts alone. */
 	close: () => void;
 };
 

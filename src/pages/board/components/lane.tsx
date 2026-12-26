@@ -13,33 +13,19 @@ import { AGENTS } from "../../../constants/agents";
 import type { Activity, Status } from "../../../types/board";
 
 type LaneProps = {
-	/**
-	 * Persisted status key.
-	 */
+	/** Persisted status key. */
 	status: Status;
-	/**
-	 * Current position in reading order.
-	 */
+	/** Current position in reading order. */
 	index: number;
-	/**
-	 * Number of columns at the current window width.
-	 */
+	/** Number of columns at the current window width. */
 	columns: number;
-	/**
-	 * Height of each board row.
-	 */
+	/** Height of each board row. */
 	height: number;
-	/**
-	 * Current snapshot for this column only.
-	 */
+	/** Current snapshot for this column only. */
 	items: Activity[];
-	/**
-	 * Save a handle for jumping to a search result.
-	 */
+	/** Save a handle for jumping to a search result. */
 	listRef: (ref: ListRef) => void;
-	/**
-	 * Reorder the LANES after a keyboard or drag gesture.
-	 */
+	/** Reorder the LANES after a keyboard or drag gesture. */
 	move: (from: number, to: number) => void;
 };
 
@@ -75,9 +61,7 @@ const LANES = {
  * <ActivityCard item={activity()} />
  */
 const ActivityCard = (props: {
-	/**
-	 * Current activity of the recycled cell.
-	 */
+	/** Current activity of the recycled cell. */
 	item: Activity;
 }) => {
 	const date = computed(() => new Date(props.item.updatedAtMs));

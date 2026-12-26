@@ -6,25 +6,15 @@ import { ChevronDown } from "nsh-icon-lucide";
 import { report } from "../../../utils/error";
 
 type PreferenceProps = {
-	/**
-	 * Setting name.
-	 */
+	/** Setting name. */
 	title: string;
-	/**
-	 * How the setting affects the app.
-	 */
+	/** How the setting affects the app. */
 	description: string;
-	/**
-	 * Selected key in the native menu.
-	 */
+	/** Selected key in the native menu. */
 	value: string;
-	/**
-	 * Localized menu labels keyed by persisted value.
-	 */
+	/** Localized menu labels keyed by persisted value. */
 	options: Record<string, string>;
-	/**
-	 * Persist before showing the new selection.
-	 */
+	/** Persist before showing the new selection. */
 	select: (key: string) => Promise<void>;
 };
 
