@@ -1,20 +1,23 @@
-use crate::domain::agent_kind::AgentKind;
-use crate::domain::benchmark::{BenchmarkCase, BenchmarkDetail, BenchmarkMount};
-use crate::domain::task::{Task, TaskPermissions};
+use crate::models::domain::agent_kind::AgentKind;
+use crate::models::domain::benchmark::{BenchmarkCase, BenchmarkDetail, BenchmarkMount};
+use crate::models::domain::task::{Task, TaskPermissions};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
-use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 /// Explicit, portable settings frozen before a benchmark starts; credentials never belong here.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[derive(nsh_core::prelude::JsObject)]
+#[prop(exact)]
 pub(crate) struct BenchmarkAgentProfile {
     /// Product identifier; validated before it reaches the runtime.
     pub(crate) agent_kind: String,
     /// Distinguishes configurations of the same product.
     #[serde(default)]
+    #[prop(default)]
     pub(crate) label: String,
     /// Explicit model, or unknown when inheriting a historical local default.
     #[serde(default)]
@@ -30,6 +33,8 @@ pub(crate) struct BenchmarkAgentProfile {
 /// External datasets retain their own environments and verifier protocol.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+#[derive(nsh_core::prelude::JsObject)]
+#[prop(tag = "kind", exact)]
 pub(crate) enum BenchmarkRunner {
     #[default]
     Native,
@@ -43,7 +48,7 @@ pub(crate) enum BenchmarkRunner {
 
 impl BenchmarkRunner {
     /// Only tested, fixed releases may launch external code.
-    pub(crate) fn validate(&self) -> Result<(), crate::error::AppError> {
+    pub(crate) fn validate(&self) -> Result<(), crate::errors::AppError> {
         match self {
             Self::Native => Ok(()),
             Self::Harbor { dataset, version }
@@ -54,7 +59,7 @@ impl BenchmarkRunner {
             {
                 Ok(())
             }
-            _ => Err(crate::error::AppError::InvalidBenchmark),
+            _ => Err(crate::errors::AppError::InvalidBenchmark),
         }
     }
 }
@@ -62,14 +67,19 @@ impl BenchmarkRunner {
 /// Immutable experiment inputs, also embedded in the idempotent request snapshot.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields, default)]
+#[derive(nsh_core::prelude::JsObject)]
+#[prop(exact)]
 pub(crate) struct BenchmarkRunOptions {
     /// Published zero-based case positions; null means the whole suite.
     pub(crate) case_positions: Option<Vec<usize>>,
     /// Independent trials per case and profile, never automatic retries.
+    #[prop(default = 1)]
     pub(crate) repetitions: u32,
     /// Explicit configurations; empty preserves the legacy product selection.
+    #[prop(default)]
     pub(crate) profiles: Vec<BenchmarkAgentProfile>,
     /// Owns environment preparation and scoring for this experiment.
+    #[prop(default)]
     pub(crate) runner: BenchmarkRunner,
 }
 
@@ -86,8 +96,8 @@ impl Default for BenchmarkRunOptions {
 
 impl BenchmarkRunOptions {
     /// Bounds the complete experiment before any rows or child processes are created.
-    pub(crate) fn validate(&self, case_count: usize) -> Result<(), crate::error::AppError> {
-        use crate::error::AppError;
+    pub(crate) fn validate(&self, case_count: usize) -> Result<(), crate::errors::AppError> {
+        use crate::errors::AppError;
         let selected = self.case_positions.as_ref().map_or(case_count, Vec::len);
         if !(1..=10).contains(&self.repetitions)
             || self.profiles.len() > 8
@@ -236,14 +246,21 @@ pub(crate) struct NewBenchmarkTaskPlan {
 }
 
 /// Missing prerequisite reported without exposing local paths or adapter errors.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, nsh_core::prelude::PropEnum)]
 pub(crate) enum BenchmarkPreflightIssueKind {
+    #[prop(rename = "AgentNotInstalled")]
     AgentNotInstalled,
+    #[prop(rename = "AgentNotAuthenticated")]
     AgentNotAuthenticated,
+    #[prop(rename = "AgentCheckFailed")]
     AgentCheckFailed,
+    #[prop(rename = "AssetUnavailable")]
     AssetUnavailable,
+    #[prop(rename = "VerifierUnavailable")]
     VerifierUnavailable,
+    #[prop(rename = "RunnerUnavailable")]
     RunnerUnavailable,
+    #[prop(rename = "EnvironmentUnavailable")]
     EnvironmentUnavailable,
 }
 
@@ -419,10 +436,12 @@ pub(crate) struct BenchmarkTaskDetail {
 /// Public, stable result of one fixed validation rule.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[derive(nsh_core::prelude::JsObject)]
 pub(crate) struct BenchmarkEvaluationCheck {
     /// Stable check kind used by the result UI.
     pub(crate) kind: String,
     /// Relative artifact path addressed by the check, when applicable.
+    #[prop(nullable)]
     pub(crate) path: Option<String>,
     /// Whether this individual check succeeded.
     pub(crate) passed: bool,
@@ -450,7 +469,7 @@ pub(crate) struct BenchmarkEvaluationReport {
 }
 
 /// One read-only file from a finished execution compared with its Case baseline.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, nsh_core::prelude::JsObject)]
 pub(crate) struct BenchmarkArtifactFile {
     /// Portable path within the final execution workspace.
     pub(crate) path: String,
@@ -488,4 +507,81 @@ pub(crate) struct BenchmarkExecutionResult {
     pub(crate) report: Option<BenchmarkEvaluationReport>,
     /// Execution completion time in Unix milliseconds.
     pub(crate) finished_at_ms: i64,
+}
+
+/// Compact result header and one page of trials from a single database snapshot.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct BenchmarkResults {
+    /// Stable benchmark task identifier.
+    pub(crate) id: String,
+    /// Catalog title.
+    pub(crate) name: String,
+    /// Frozen published version number.
+    pub(crate) version_number: i64,
+    /// Aggregate execution lifecycle.
+    pub(crate) status: crate::models::domain::task::TaskStatus,
+    /// Terminal reason used to distinguish resumable runs.
+    pub(crate) completion_reason: Option<String>,
+    /// A stop request has already been accepted.
+    pub(crate) cancel_requested: bool,
+    /// Frozen execution permissions.
+    pub(crate) permissions: TaskPermissions,
+    /// Number of selected cases across all pages.
+    pub(crate) case_count: i64,
+    /// Number of trials across all pages.
+    pub(crate) trial_count: i64,
+    /// Per-profile aggregates across all pages.
+    pub(crate) agents: Vec<BenchmarkAgentResult>,
+    /// Bounded trials sorted in matrix order.
+    pub(crate) trials: Vec<BenchmarkTrial>,
+}
+
+/// Counts for one frozen profile, including repetitions.
+#[derive(Debug, PartialEq, Eq, nsh_core::prelude::JsObject, Clone)]
+pub(crate) struct BenchmarkAgentResult {
+    /// Task-local profile identity.
+    pub(crate) id: String,
+    /// Product used by this profile.
+    pub(crate) kind: AgentKind,
+    /// Explicit model if selected at launch.
+    #[prop(nullable)]
+    pub(crate) model: Option<String>,
+    /// Scored trials with a passing verdict.
+    pub(crate) passed: i64,
+    /// Terminal trials, including unscored failures.
+    pub(crate) finished: i64,
+    /// Number of scheduled trials.
+    pub(crate) total: i64,
+}
+
+/// One visible trial row, optionally expanded for inspection.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct BenchmarkTrial {
+    /// Execution identifier.
+    pub(crate) id: String,
+    /// Profile that ran this trial.
+    pub(crate) agent_id: String,
+    /// Published case name.
+    pub(crate) case: String,
+    /// One-based repetition.
+    pub(crate) attempt: i64,
+    /// Execution lifecycle.
+    pub(crate) phase: String,
+    /// Verdict, termination reason, or in-progress phase.
+    pub(crate) status: String,
+    /// Present only on the inspected row of the requested page.
+    pub(crate) detail: Option<BenchmarkTrialDetail>,
+}
+
+/// Selected trial payload, without internal session metadata.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct BenchmarkTrialDetail {
+    /// Immutable prompt for this case.
+    pub(crate) prompt: String,
+    /// Final response, if produced.
+    pub(crate) response: Option<String>,
+    /// Evaluator output for scored trials.
+    pub(crate) report: Option<BenchmarkEvaluationReport>,
+    /// Measurements reported by the runtime.
+    pub(crate) metrics: Option<BenchmarkExecutionMetrics>,
 }

@@ -4,19 +4,23 @@ use std::collections::HashSet;
 /// Versioned editor and import document; no machine paths or Agent credentials belong here.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[derive(nsh_core::prelude::JsObject)]
+#[prop(exact)]
 pub(crate) struct BenchmarkDocument {
     /// Template format understood by this application.
     pub(crate) schema_version: u32,
     /// Upstream environment and scoring protocol; absent in historical native suites.
     #[serde(default)]
-    pub(crate) runner: crate::domain::benchmark_task::BenchmarkRunner,
+    pub(crate) runner: crate::models::domain::benchmark_task::BenchmarkRunner,
     /// Catalog title, allowed to be empty in a draft.
     pub(crate) name: String,
     /// Purpose and expected Agent work.
     pub(crate) description: String,
     /// Local classification selected before publication.
+    #[prop(nullable)]
     pub(crate) tag_id: Option<String>,
     /// Attribution retained by imports and duplicates.
+    #[prop(nullable)]
     pub(crate) source: Option<String>,
     /// Independent cases in display order.
     pub(crate) cases: Vec<BenchmarkCase>,
@@ -25,6 +29,8 @@ pub(crate) struct BenchmarkDocument {
 /// A case always starts a new Agent session with its own input files.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[derive(nsh_core::prelude::JsObject)]
+#[prop(exact)]
 pub(crate) struct BenchmarkCase {
     /// Unique title within the published suite.
     pub(crate) name: String,
@@ -41,6 +47,8 @@ pub(crate) struct BenchmarkCase {
 /// Reference to an immutable application-owned file, independent of the import location.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[derive(nsh_core::prelude::JsObject)]
+#[prop(exact)]
 pub(crate) struct BenchmarkFile {
     /// Portable relative path used inside the case workspace.
     pub(crate) path: String,
@@ -94,21 +102,26 @@ pub(crate) struct BenchmarkImportPreviewCase {
 /// Saved grading criteria; the Agent cannot supply or replace these rules.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+#[derive(nsh_core::prelude::JsObject)]
+#[prop(tag = "kind", exact)]
 pub(crate) enum BenchmarkCheck {
     Answer {
         /// Expected final answer, compared after trimming edge whitespace.
         expected: String,
     },
+    #[prop(rename = "file_exists")]
     FileExists {
         /// Required output path relative to the case workspace.
         path: String,
     },
+    #[prop(rename = "file_text")]
     FileText {
         /// Output file to compare exactly.
         path: String,
         /// Expected UTF-8 file content.
         expected: String,
     },
+    #[prop(rename = "file_json")]
     FileJson {
         /// Output JSON file to compare structurally.
         path: String,
@@ -174,7 +187,7 @@ impl BenchmarkDocument {
             }
             if matches!(
                 self.runner,
-                crate::domain::benchmark_task::BenchmarkRunner::Native
+                crate::models::domain::benchmark_task::BenchmarkRunner::Native
             ) && (case.checks.is_empty() || case.checks.len() > 32)
             {
                 issue(&mut issues, &format!("{field}.checks"), "checks_required");
@@ -188,7 +201,7 @@ impl BenchmarkDocument {
             }
             if matches!(
                 self.runner,
-                crate::domain::benchmark_task::BenchmarkRunner::Harbor { .. }
+                crate::models::domain::benchmark_task::BenchmarkRunner::Harbor { .. }
             ) && (!case
                 .name
                 .bytes()
@@ -294,10 +307,12 @@ mod tests {
             document.is_ok(),
             "a dataset reference must retain its upstream runner: {document:?}"
         );
-        assert!(document
-            .expect("external reference")
-            .publication_issues()
-            .is_empty());
+        assert!(
+            document
+                .expect("external reference")
+                .publication_issues()
+                .is_empty()
+        );
     }
 
     #[test]
@@ -346,15 +361,17 @@ mod tests {
                 }],
             }],
         };
-        assert!(document
-            .publication_issues()
-            .iter()
-            .any(|issue| issue.code == "invalid_json"));
+        assert!(
+            document
+                .publication_issues()
+                .iter()
+                .any(|issue| issue.code == "invalid_json")
+        );
     }
 }
 
 /// Benchmark catalog value exchanged between persistence and application services.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, nsh_core::prelude::JsObject)]
 pub(crate) struct BenchmarkTag {
     /// Stable local classification identifier.
     pub(crate) id: String,
@@ -434,4 +451,34 @@ pub(crate) struct BenchmarkMount {
     pub(crate) pinned_at_ms: Option<i64>,
     /// Mount creation time in UTC milliseconds.
     pub(crate) created_at_ms: i64,
+}
+
+/// Metadata shown in the draft list without loading editable case bodies.
+#[derive(Debug, PartialEq, Eq, nsh_core::prelude::JsObject, Clone)]
+pub(crate) struct BenchmarkDraftSummary {
+    /// Draft selected by the editor.
+    pub(crate) id: String,
+    /// Incomplete titles may still be empty.
+    pub(crate) name: String,
+    /// Current number of draft cases.
+    pub(crate) case_count: i64,
+    /// Optimistic concurrency token.
+    pub(crate) revision: i64,
+}
+
+/// A named sidebar link to a workspace's pinned benchmark version.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct BenchmarkMountSummary {
+    /// Stable mount identifier.
+    pub(crate) id: String,
+    /// Current catalog name shared across versions.
+    pub(crate) name: String,
+    /// Workspace that owns this link.
+    pub(crate) workspace_id: String,
+    /// Mounted definition.
+    pub(crate) benchmark_id: String,
+    /// Immutable version selected for this workspace.
+    pub(crate) version_id: String,
+    /// Pin timestamp used in sidebar sorting.
+    pub(crate) pinned_at_ms: Option<i64>,
 }

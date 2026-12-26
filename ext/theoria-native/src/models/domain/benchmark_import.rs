@@ -8,7 +8,7 @@ pub(crate) struct BenchmarkImportTemplate {
     pub(crate) schema_version: u32,
     /// Pinned external dataset reference, or the built-in native runner.
     #[serde(default)]
-    pub(crate) runner: crate::domain::benchmark_task::BenchmarkRunner,
+    pub(crate) runner: crate::models::domain::benchmark_task::BenchmarkRunner,
     /// Proposed catalog title, defaulted for field-level preview validation.
     #[serde(default)]
     pub(crate) name: String,
