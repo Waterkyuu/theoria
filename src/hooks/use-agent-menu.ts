@@ -2,7 +2,7 @@ import { computed, effect, keymap, resource, signal } from "nsh";
 import { Work } from "theoria-native";
 import { report } from "~/utils/error";
 import { AGENTS } from "~/constants/agents";
-import type { Kind, Probe } from "~/types/work";
+import type { Kind } from "~/types/work";
 
 const AGENT_KINDS = Object.keys(AGENTS) as Kind[];
 
@@ -18,10 +18,7 @@ const useAgentMenu = () => {
 	const visible = computed(
 		() => menu() === "agents" || menu() === "environment",
 	);
-	const processes = resource(
-		visible,
-		async () => (await Work.processes()) as Record<Kind, boolean>,
-	);
+	const processes = resource(visible, () => Work.processes());
 	const running = computed(() =>
 		AGENT_KINDS.filter((kind) => processes()?.[kind]),
 	);
@@ -35,7 +32,7 @@ const useAgentMenu = () => {
 		if (processes.error()) report(processes.error());
 	});
 	const probes = AGENT_KINDS.map((kind) =>
-		resource(probed, async () => (await Work.inspect(kind)) as Probe),
+		resource(probed, () => Work.inspect(kind)),
 	);
 	const probe = (kind: Kind) => probes[AGENT_KINDS.indexOf(kind)];
 	return { menu, selected, processes, running, rows, probe };

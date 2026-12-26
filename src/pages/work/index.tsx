@@ -4,7 +4,7 @@ import { computed, Scroll, signal, Text, View, windowSize } from "nsh";
 import { Button, Input } from "nsh/base";
 import { Icon } from "nsh-icon";
 import { ChevronDown, CircleCheck, Puzzle, ShieldCheck } from "nsh-icon-lucide";
-import { Work } from "theoria-native";
+import { Work, type FileAccess, type CommandExecution } from "theoria-native";
 import { go, refresh, Workspaces, workspace } from "~/stores/desktop";
 import { Header } from "~/components/ui/controls";
 import { report } from "~/utils/error";
@@ -25,8 +25,8 @@ const Compose = () => {
 	const prompt = signal("");
 	const picker = useAgentMenu();
 	const { menu, selected, probe } = picker;
-	const files = signal("allow_edits");
-	const commands = signal("allow");
+	const files = signal<FileAccess>("allow_edits");
+	const commands = signal<CommandExecution>("allow");
 	const busy = signal(false);
 	const name = computed(
 		() =>

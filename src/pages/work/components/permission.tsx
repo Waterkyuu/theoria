@@ -3,15 +3,15 @@ import { Radio, RadioGroup } from "nsh/base";
 import { Icon } from "nsh-icon";
 import { CircleCheck } from "nsh-icon-lucide";
 
-type PermissionProps = {
+type PermissionProps<T extends string> = {
 	/** Group label placed above the available settings. */
 	title: string;
 	/** Selected policy identifier for this group. */
-	selected: string;
+	selected: T;
 	/** Native policy identifiers paired with localized labels. */
-	values: [string, string][];
+	values: [T, string][];
 	/** Change only the current policy group. */
-	choose: (value: string) => void;
+	choose: (value: T) => void;
 };
 
 /**
@@ -20,7 +20,7 @@ type PermissionProps = {
  * @example
  * <Permission title="Access" selected={files()} values={options} choose={files.set} />
  */
-const Permission = (props: PermissionProps) => {
+const Permission = <T extends string>(props: PermissionProps<T>) => {
 	return (
 		<RadioGroup axis="vertical" accessibilityLabel={props.title} class="gap-1">
 			<Text class="px-3 pt-1 text-[11px] text-muted-foreground">

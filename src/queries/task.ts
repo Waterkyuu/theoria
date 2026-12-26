@@ -1,6 +1,6 @@
 import type { QueryObserverOptions } from "@tanstack/query-core";
 import { Shell, Work } from "theoria-native";
-import type { TaskSummary } from "~/types/navigation";
+
 import type { Task } from "~/types/work";
 
 /**
@@ -11,7 +11,7 @@ import type { Task } from "~/types/work";
  */
 const taskList = (workspaceId: string | null) => ({
 	queryKey: ["tasks", "list", workspaceId],
-	queryFn: async () => (await Shell.tasks(workspaceId)) as TaskSummary[],
+	queryFn: () => Shell.tasks(workspaceId),
 });
 
 /**
@@ -22,7 +22,7 @@ const taskList = (workspaceId: string | null) => ({
  */
 const taskDetail = (id: string): QueryObserverOptions<Task> => ({
 	queryKey: ["tasks", "detail", id],
-	queryFn: async () => (await Work.detail(id)) as Task,
+	queryFn: () => Work.detail(id),
 	refetchInterval: ({ state }) =>
 		state.status !== "error" &&
 		(state.data?.status === "preparing" || state.data?.status === "running")
