@@ -1,30 +1,40 @@
 import { effect, signal, Text, untracked, View } from "nsh";
-import { Checkbox } from "nsh/base";
+import { Checkbox, NumberInput, Radio, RadioGroup } from "nsh/base";
 import { Icon } from "nsh-icon";
 import { Check } from "nsh-icon-lucide";
 import { Benchmarks } from "theoria-native";
 import { Action, Caption, Field, Heading } from "~/components/ui/controls";
 import { notify, workspace, showRun } from "~/stores/desktop";
-import { tr } from "~/utils/i18n";
+import { t } from "nsh/i18n";
 import { type Mount } from "~/types/navigation";
 import { useOperation } from "~/hooks/use-benchmark";
 import { type Detail } from "~/types/benchmark";
 import { AGENTS } from "~/constants/agents";
 import { type Kind } from "~/types/work";
 
+type Dependency =
+	"missing" | "versionMismatch" | "wrongEngine" | "ready" | "unavailable";
+
 type Setup = {
 	/** Docker engine probe. */
-	docker: string;
+	docker: Dependency;
 	/** Pinned Harbor CLI probe. */
-	harbor: string;
+	harbor: Dependency;
 	/** Locally cached verifier image probe. */
-	verifierImage: string;
+	verifierImage: Dependency;
 	/** Platform-specific Docker installation page. */
 	dockerInstallUrl: string;
 };
 type Problem = {
 	/** Missing requirement. */
-	kind: string;
+	kind:
+		| "AgentNotInstalled"
+		| "AgentNotAuthenticated"
+		| "AgentCheckFailed"
+		| "AssetUnavailable"
+		| "VerifierUnavailable"
+		| "RunnerUnavailable"
+		| "EnvironmentUnavailable";
 	/** Product associated with a failed probe. */
 	agent: Kind | null;
 	/** Index of the case missing required files. */
@@ -56,9 +66,9 @@ const Environment = () => {
 	});
 	return (
 		<View class="gap-4">
-			<Heading title={tr("Runner environment", "运行环境")} />
+			<Heading title={t("environment.runner")} />
 			<If when={check.busy()}>
-				<Caption text={tr("Checking dependencies…", "正在检查依赖…")} />
+				<Caption text={t("environment.checking")} />
 			</If>
 			<If when={state()}>
 				{(env) => (
@@ -66,18 +76,18 @@ const Environment = () => {
 						<Caption
 							text={
 								"Docker · " +
-								env().docker +
+								t(`dependency.${env().docker}`) +
 								"     Harbor · " +
-								env().harbor +
+								t(`dependency.${env().harbor}`) +
 								"     " +
-								tr("Verifier image", "校验器镜像") +
+								t("environment.verifierImage") +
 								" · " +
-								env().verifierImage
+								t(`dependency.${env().verifierImage}`)
 							}
 						/>
 						<Caption
 							text={
-								tr("Docker installer", "Docker 安装程序") +
+								t("environment.dockerInstaller") +
 								" · " +
 								env().dockerInstallUrl
 							}
@@ -85,30 +95,25 @@ const Environment = () => {
 					</View>
 				)}
 			</If>
-			<Caption
-				text={tr(
-					"Harbor and verifier setup download dependencies to this machine.",
-					"设置 Harbor 和校验器时会下载依赖到本机。",
-				)}
-			/>
+			<Caption text={t("environment.downloadHint")} />
 			<View class="flex-row flex-wrap gap-2">
 				<Action
-					label={tr("Check again", "重新检查")}
+					label={t("environment.recheck")}
 					disabled={check.busy()}
 					onPress={() => inspect(null)}
 				/>
 				<Action
-					label={tr("Start Docker", "启动 Docker")}
+					label={t("environment.startDocker")}
 					disabled={check.busy()}
 					onPress={() => inspect("startDocker")}
 				/>
 				<Action
-					label={tr("Install Harbor", "安装 Harbor")}
+					label={t("environment.installHarbor")}
 					disabled={check.busy()}
 					onPress={() => inspect("installHarbor")}
 				/>
 				<Action
-					label={tr("Prepare verifier", "准备校验器")}
+					label={t("environment.prepareVerifier")}
 					disabled={check.busy()}
 					onPress={() => inspect("prepareVerifier")}
 				/>
@@ -173,12 +178,7 @@ const Configure = (props: {
 	const start = useOperation();
 	const launch = () => {
 		if (workspace() !== props.mount.workspaceId)
-			return notify(
-				tr(
-					"The workspace changed. Open its mounted benchmark to configure a run.",
-					"工作区已更改，请打开已挂载的 Benchmark 配置评测。",
-				),
-			);
+			return notify(t("evaluation.workspaceChanged"));
 		const profiles = agents
 			.filter((a) => a.selected())
 			.map((a) => ({
@@ -188,19 +188,9 @@ const Configure = (props: {
 			}));
 		const positions = cases.flatMap((c, i) => (c.selected() ? [i] : []));
 		if (!profiles.length || !positions.length)
-			return notify(
-				tr(
-					"Select at least one agent and one case.",
-					"请至少选择一个 Agent 和一个用例。",
-				),
-			);
+			return notify(t("evaluation.chooseAgentAndCase"));
 		if (harbor && profiles.some((p) => !p.model))
-			return notify(
-				tr(
-					"Each Harbor profile needs a model.",
-					"请为每个 Harbor 配置指定模型。",
-				),
-			);
+			return notify(t("evaluation.missingModel"));
 		issues.set([]);
 		start.run(
 			() =>
@@ -232,22 +222,15 @@ const Configure = (props: {
 					"v" +
 					props.detail.versionNumber +
 					" · " +
-					cases.length +
-					tr(" cases · ", " 个用例 · ") +
-					doc.runner.kind
+					t("evaluation.runner", {
+						count: cases.length,
+						runner: doc.runner.kind,
+					})
 				}
 			/>
 			<Caption
 				text={
-					harbor
-						? tr(
-								"Choose agents and specify each Harbor model.",
-								"选择 Agent 并指定各自的 Harbor 模型。",
-							)
-						: tr(
-								"Choose agents. Leave model and mode blank to use local defaults.",
-								"选择 Agent。模型和模式留空时，使用本地默认配置。",
-							)
+					harbor ? t("evaluation.harborAgents") : t("evaluation.localAgents")
 				}
 			/>
 			{agents.map((a) => (
@@ -261,14 +244,14 @@ const Configure = (props: {
 					</View>
 					<View class="flex-1">
 						<Field
-							placeholder={tr("Model", "模型")}
+							placeholder={t("evaluation.model")}
 							value={a.model()}
 							onChange={(v) => a.model.set(v)}
 						/>
 					</View>
 					<View class="flex-1">
 						<Field
-							placeholder={tr("Mode", "模式")}
+							placeholder={t("evaluation.mode")}
 							value={a.mode()}
 							onChange={(v) => a.mode.set(v)}
 						/>
@@ -277,39 +260,63 @@ const Configure = (props: {
 			))}
 			<View class="flex-row flex-wrap items-center gap-3">
 				<Option
-					label={tr("Allow file edits", "允许编辑文件")}
+					label={t("evaluation.allowEdits")}
 					checked={edits()}
 					toggle={() => edits.set(!edits())}
 				/>
-				<Caption text={tr("Commands", "命令执行")} />
-				{["deny", "ask", "allow"].map((mode, i) => (
-					<Action
-						label={
-							[tr("Deny", "禁止"), tr("Ask", "询问"), tr("Allow", "允许")][i]
-						}
-						primary={commands() === mode}
-						onPress={() => commands.set(mode)}
-					/>
-				))}
+				<Caption text={t("evaluation.commands")} />
+				<RadioGroup
+					axis="horizontal"
+					accessibilityLabel={t("evaluation.commands")}
+					class="flex-row gap-3"
+				>
+					{["deny", "ask", "allow"].map((mode, i) => (
+						<Radio
+							checked={commands() === mode}
+							onChange={() => commands.set(mode)}
+							class="items-center justify-center rounded-md border border-border px-3 py-2 text-foreground hover:bg-muted checked:border-primary checked:bg-primary checked:text-primary-foreground"
+						>
+							<Text class="text-sm">
+								{
+									[
+										t("evaluation.deny"),
+										t("evaluation.ask"),
+										t("evaluation.allow"),
+									][i]
+								}
+							</Text>
+						</Radio>
+					))}
+				</RadioGroup>
 			</View>
 			<View class="flex-row items-center gap-3">
-				<Caption text={tr("Repetitions", "重复次数")} />
-				<Action
-					label={tr("Fewer", "减少")}
-					disabled={repetitions() <= 1}
-					onPress={() => repetitions.update((n) => n - 1)}
-				/>
-				<Text class="text-sm text-foreground">{repetitions()}</Text>
-				<Action
-					label={tr("More", "增加")}
-					disabled={repetitions() >= 10}
-					onPress={() => repetitions.update((n) => n + 1)}
+				<Caption text={t("evaluation.repetitions")} />
+				<NumberInput
+					accessibilityLabel={t("evaluation.repetitions")}
+					value={repetitions()}
+					min={1}
+					max={10}
+					onChange={({ value }) => repetitions.set(value ?? 1)}
+					class="h-9 w-[208px] flex-row items-center gap-2"
+					inputClass="flex-1 text-center text-sm text-foreground"
+					decrementButtonClass="rounded-md border border-border px-3 py-2 hover:bg-muted disabled:opacity-40"
+					incrementButtonClass="rounded-md border border-border px-3 py-2 hover:bg-muted disabled:opacity-40"
+					decrementButton={
+						<Text class="text-sm text-foreground">{t("evaluation.fewer")}</Text>
+					}
+					incrementButton={
+						<Text class="text-sm text-foreground">{t("evaluation.more")}</Text>
+					}
 				/>
 			</View>
-			<Caption text={tr("Cases", "评测用例")} />
+			<Caption text={t("evaluation.cases")} />
 			{cases.map((c) => (
 				<Option
-					label={c.item.name + " · " + c.item.timeoutMinutes + " min"}
+					label={
+						c.item.name +
+						" · " +
+						t("units.minutes", { count: c.item.timeoutMinutes })
+					}
 					checked={c.selected()}
 					toggle={() => c.selected.set(!c.selected())}
 				/>
@@ -318,27 +325,20 @@ const Configure = (props: {
 				<Action
 					primary
 					disabled={start.busy()}
-					label={tr("Check and run", "检查并开始评测")}
+					label={t("evaluation.run")}
 					onPress={launch}
 				/>
 			</View>
-			{start.busy() && (
-				<Caption
-					text={tr(
-						"Checking agents and dependencies…",
-						"正在检查 Agent 和依赖…",
-					)}
-				/>
-			)}
+			{start.busy() && <Caption text={t("evaluation.checking")} />}
 			{issues().map((problem) => (
 				<Text class="text-sm text-destructive">
 					{(problem.agent
 						? AGENTS[problem.agent].name
 						: problem.position === null
-							? tr("Environment", "环境")
+							? t("evaluation.environment")
 							: cases[problem.position].item.name) +
 						" · " +
-						problem.kind}
+						t(`preflight.${problem.kind}`)}
 				</Text>
 			))}
 		</View>

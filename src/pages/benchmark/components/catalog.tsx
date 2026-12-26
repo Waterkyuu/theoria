@@ -24,7 +24,7 @@ import {
 	Header,
 	Heading,
 } from "~/components/ui/controls";
-import { tr } from "~/utils/i18n";
+import { t } from "nsh/i18n";
 import { useOperation } from "~/hooks/use-benchmark";
 import { type PageProps, type Summary } from "~/types/benchmark";
 import { tagIcon } from "./fields";
@@ -80,16 +80,16 @@ const Catalog = (props: PageProps) => {
 	const author = signal(0);
 	const sorts = ["newest", "updated", "oldest", "alphabetical"];
 	const sortNames = () => [
-		tr("Newest", "最新创建"),
-		tr("Recently updated", "最近更新"),
-		tr("Oldest", "最早创建"),
-		tr("Alphabetical", "名称排序"),
+		t("catalog.newest"),
+		t("catalog.updated"),
+		t("catalog.oldest"),
+		t("catalog.alphabetical"),
 	];
 	const authors = [null, "platform", "myself"];
 	const authorNames = () => [
-		tr("All authors", "全部作者"),
-		tr("Platform", "平台"),
-		tr("MySelf", "本人"),
+		t("catalog.allAuthors"),
+		t("catalog.platform"),
+		t("catalog.myself"),
 	];
 	const clear = () =>
 		batch(() => {
@@ -136,10 +136,7 @@ const Catalog = (props: PageProps) => {
 						{row.description}
 					</Text>
 					<Caption
-						text={
-							row.caseCount +
-							tr(" cases · Automatic checks", " 个用例 · 自动校验")
-						}
+						text={t("catalog.automaticChecks", { count: row.caseCount })}
 					/>
 				</Button>
 				<Button
@@ -147,7 +144,7 @@ const Catalog = (props: PageProps) => {
 					onPress={() => props.navigate({ name: "mount", summary: row })}
 				>
 					<Icon icon={Plus} />
-					<Text class="text-sm text-foreground">{tr("Mount", "挂载")}</Text>
+					<Text class="text-sm text-foreground">{t("catalog.mount")}</Text>
 				</Button>
 			</View>
 		);
@@ -168,19 +165,16 @@ const Catalog = (props: PageProps) => {
 	}
 	return (
 		<View class="flex-1">
-			<Header title="Benchmarks" />
+			<Header title={t("sidebar.benchmarks")} />
 			<Scroll class="flex-1">
 				<View class="px-10 py-[30px] gap-6">
 					<View class="flex-row flex-wrap items-center justify-between gap-4">
 						<View class="gap-1.5">
 							<View class="h-[41px] justify-center">
-								<Heading title="Benchmarks" />
+								<Heading title={t("sidebar.benchmarks")} />
 							</View>
 							<Text class="text-[15px] leading-[22px] text-secondary-foreground">
-								{tr(
-									"Choose a benchmark. Mount it to a Workspace. Compare your Agents.",
-									"选择一套评测题，挂载到工作区，对比你的 Agent。",
-								)}
+								{t("catalog.description")}
 							</Text>
 						</View>
 						<Menu
@@ -191,7 +185,7 @@ const Catalog = (props: PageProps) => {
 								<Button class="h-9 w-[107px] flex-row items-center justify-center gap-2 rounded-lg bg-foreground hover:opacity-90">
 									<Icon icon={Plus} class="text-background" />
 									<Text class="text-sm font-medium text-background">
-										{tr("Add new", "新建")}
+										{t("catalog.add")}
 									</Text>
 								</Button>
 							}
@@ -205,10 +199,10 @@ const Catalog = (props: PageProps) => {
 										<Text class="text-sm text-foreground">
 											{
 												[
-													tr("New benchmark", "新建 Benchmark"),
-													tr("Import folder", "导入文件夹"),
-													tr("Add public benchmark", "添加公开评测"),
-													tr("Drafts", "草稿"),
+													t("catalog.newBenchmark"),
+													t("catalog.importFolder"),
+													t("catalog.addPublic"),
+													t("catalog.drafts"),
 												][i]
 											}
 										</Text>
@@ -223,7 +217,7 @@ const Catalog = (props: PageProps) => {
 							class="flex-1 text-sm text-foreground"
 							value={search()}
 							onChange={(e) => search.set(e.value)}
-							placeholder={tr("Search benchmarks", "搜索 Benchmark")}
+							placeholder={t("catalog.search")}
 							maxLength={1000}
 						/>
 					</View>
@@ -243,7 +237,7 @@ const Catalog = (props: PageProps) => {
 										: "text-sm font-medium text-foreground"
 								}
 							>
-								{tr("All benchmarks", "全部 Benchmark")}
+								{t("catalog.all")}
 							</Text>
 						</Button>
 						<Popover
@@ -253,7 +247,7 @@ const Catalog = (props: PageProps) => {
 								<Button class="min-w-[100px] h-8 px-2.5 flex-row gap-1.5 items-center justify-center rounded-full border border-border hover:bg-muted">
 									<Icon icon={TagIcon} />
 									<Text class="text-sm font-medium text-foreground">
-										{tr("Tags", "标签") +
+										{t("catalog.tags") +
 											(selected().length ? " (" + selected().length + ")" : "")}
 									</Text>
 								</Button>
@@ -263,7 +257,7 @@ const Catalog = (props: PageProps) => {
 								<Field
 									value={tagQuery()}
 									onChange={(q) => tagQuery.set(q)}
-									placeholder={tr("Search tags…", "搜索标签…")}
+									placeholder={t("catalog.searchTags")}
 								/>
 								<Scroll class="max-h-[260px]">
 									{(tags().data ?? [])
@@ -290,22 +284,22 @@ const Catalog = (props: PageProps) => {
 										))}
 								</Scroll>
 								<Action
-									label={tr("Clear tags", "清空标签")}
+									label={t("catalog.clearTags")}
 									onPress={() => selected.set([])}
 								/>
 							</View>
 						</Popover>
 						<Filter
 							label={sortNames()[order()]}
-							title={tr("Sort by", "排序方式")}
+							title={t("catalog.sortBy")}
 							icon={ArrowDownUp}
 							options={sortNames()}
 							active={order()}
 							choose={(i) => order.set(i)}
 						/>
 						<Filter
-							label={author() ? authorNames()[author()] : tr("Author", "作者")}
-							title={tr("Filter by author", "按作者筛选")}
+							label={author() ? authorNames()[author()] : t("catalog.author")}
+							title={t("catalog.filterAuthor")}
 							icon={UserSearch}
 							options={authorNames()}
 							active={author()}
@@ -316,7 +310,7 @@ const Catalog = (props: PageProps) => {
 						{cards()}
 						{result().isError ? (
 							<Action
-								label={tr("Retry", "重试")}
+								label={t("app.retry")}
 								onPress={() => result().refetch()}
 							/>
 						) : !rows().length ? (
@@ -324,18 +318,15 @@ const Catalog = (props: PageProps) => {
 								<Caption
 									text={
 										result().isFetching
-											? tr("Loading…", "加载中…")
-											: tr(
-													"No benchmarks found. Create one or clear the filters.",
-													"没有匹配的 Benchmark。可以新建或清除筛选条件。",
-												)
+											? t("common.loading")
+											: t("catalog.empty")
 									}
 								/>
 							</View>
 						) : (
 							result().hasNextPage && (
 								<Action
-									label={tr("Load more", "加载更多")}
+									label={t("catalog.more")}
 									disabled={result().isFetching}
 									onPress={() => result().fetchNextPage()}
 								/>

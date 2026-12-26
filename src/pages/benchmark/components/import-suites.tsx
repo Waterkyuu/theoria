@@ -5,7 +5,7 @@ import { FileDialog } from "nsh/desktop";
 import { Benchmarks } from "theoria-native";
 import { Action, Caption, Heading } from "~/components/ui/controls";
 import { notify, refresh } from "~/stores/desktop";
-import { tr } from "~/utils/i18n";
+import { t } from "nsh/i18n";
 import { emptyCase } from "~/utils/benchmark";
 import { useTagSelection, useOperation } from "~/hooks/use-benchmark";
 import {
@@ -33,22 +33,21 @@ const Drafts = (props: PageProps) => {
 	const opening = useOperation();
 	return (
 		<View class="gap-4">
-			<Heading title={tr("Drafts", "草稿")} />
+			<Heading title={t("catalog.drafts")} />
 			{drafts().data?.map((row) => (
 				<View class="gap-2 p-4 rounded-xl border border-border">
 					<Text class="text-base font-semibold text-foreground">
-						{row.name || tr("Untitled draft", "未命名草稿")}
+						{row.name || t("drafts.untitled")}
 					</Text>
 					<Caption
-						text={
-							row.caseCount +
-							tr(" cases · Revision ", " 个用例 · 修订版 ") +
-							row.revision
-						}
+						text={t("drafts.revision", {
+							count: row.caseCount,
+							revision: row.revision,
+						})}
 					/>
 					<View class="self-start">
 						<Action
-							label={tr("Edit", "编辑")}
+							label={t("common.edit")}
 							onPress={() =>
 								opening.run(
 									() => Benchmarks.draft(row.id),
@@ -62,23 +61,19 @@ const Drafts = (props: PageProps) => {
 			))}
 			{!drafts().data?.length && (
 				<Caption
-					text={
-						drafts().data
-							? tr("No drafts.", "暂无草稿。")
-							: tr("Loading…", "加载中…")
-					}
+					text={drafts().data ? t("drafts.empty") : t("common.loading")}
 				/>
 			)}
 			<View class="flex-row gap-2">
 				{page() > 0 && (
 					<Action
-						label={tr("Previous", "上一页")}
+						label={t("common.previous")}
 						onPress={() => page.update((n) => n - 1)}
 					/>
 				)}
 				{drafts().data?.length === 30 && (
 					<Action
-						label={tr("Next", "下一页")}
+						label={t("common.next")}
 						onPress={() => page.update((n) => n + 1)}
 					/>
 				)}
@@ -97,12 +92,10 @@ const ImportFolder = (props: PageProps) => {
 	const action = useOperation();
 	return (
 		<View class="gap-4">
-			<Heading
-				title={tr("Import a benchmark folder", "导入 Benchmark 文件夹")}
-			/>
+			<Heading title={t("import.folderTitle")} />
 			<View class="flex-row gap-2">
 				<Action
-					label={tr("Choose folder", "选择文件夹")}
+					label={t("import.choose")}
 					disabled={action.busy()}
 					onPress={() =>
 						action.run(
@@ -118,18 +111,10 @@ const ImportFolder = (props: PageProps) => {
 				/>
 				<CreateTag created={tag.created} />
 			</View>
-			<Caption
-				text={
-					path() ||
-					tr(
-						"Review files before copying them to local storage.",
-						"复制到本地存储前请检查文件。",
-					)
-				}
-			/>
+			<Caption text={path() || t("import.reviewHelp")} />
 			<Tags tags={tag.tags() ?? []} selected={tag.selected} />
 			<Action
-				label={tr("Review folder", "预览文件夹")}
+				label={t("import.review")}
 				disabled={action.busy() || !path()}
 				onPress={() =>
 					action.run(
@@ -144,19 +129,17 @@ const ImportFolder = (props: PageProps) => {
 						<Heading title={data().name} />
 						<Caption text={data().description} />
 						<Caption
-							text={
-								data().caseCount +
-								tr(" cases · ", " 个用例 · ") +
-								data().fileCount +
-								tr(" files", " 个文件")
-							}
+							text={t("import.summary", {
+								cases: data().caseCount,
+								files: data().fileCount,
+							})}
 						/>
 						{data().issues.map((issue) => (
 							<Caption text={issue.field + " · " + issue.code} />
 						))}
 						<Action
 							primary
-							label={tr("Import folder", "导入文件夹")}
+							label={t("catalog.importFolder")}
 							disabled={
 								action.busy() || !tag.selected() || !!data().issues.length
 							}
@@ -222,21 +205,16 @@ const PublicSuite = (props: PageProps) => {
 		);
 	return (
 		<View class="gap-4">
-			<Heading title={tr("Add public benchmark", "添加公开评测")} />
-			<Caption
-				text={tr(
-					"Requires Harbor 0.26.0, Docker, and credentials available to the container agent. Setup and results stay local.",
-					"需要 Harbor 0.26.0、Docker，以及容器内 Agent 可用的凭证。运行配置和结果保存在本地。",
-				)}
-			/>
+			<Heading title={t("catalog.addPublic")} />
+			<Caption text={t("import.requirements")} />
 			<View class="flex-row gap-2">
 				<Action
-					label={tr("Set up evaluation environment", "准备评测环境")}
+					label={t("import.setup")}
 					onPress={() => props.navigate({ name: "environment" })}
 				/>
 				<CreateTag created={tag.created} />
 			</View>
-			<Caption text={tr("Dataset release", "评测集版本")} />
+			<Caption text={t("import.dataset")} />
 			<View class="flex-row gap-2">
 				<Action
 					label="Terminal-Bench 2.0"
@@ -251,23 +229,18 @@ const PublicSuite = (props: PageProps) => {
 			</View>
 			<Tags tags={tag.tags() ?? []} selected={tag.selected} />
 			<Labeled
-				label={tr("Upstream task names", "上游题目名称")}
+				label={t("import.upstreamTasks")}
 				testID="task-names"
 				value={names()}
 				lines={4}
 				limit={13000}
 				change={(v) => names.set(v)}
 			/>
-			<Caption
-				text={tr(
-					"Enter exact task names, separated by commas or newlines.",
-					"填写准确的上游题目名称，用逗号或换行分隔。",
-				)}
-			/>
+			<Caption text={t("import.upstreamHelp")} />
 			<Action
 				primary
 				disabled={adding.busy() || !tag.selected() || !names().trim()}
-				label={tr("Add public benchmark", "添加公开评测")}
+				label={t("catalog.addPublic")}
 				onPress={publish}
 			/>
 		</View>

@@ -8,7 +8,7 @@ import { Benchmarks } from "theoria-native";
 import { Action, Caption, Heading } from "~/components/ui/controls";
 import { collapsed, refresh, Workspaces, workspace } from "~/stores/desktop";
 import { report } from "~/utils/error";
-import { tr } from "~/utils/i18n";
+import { t } from "nsh/i18n";
 import { type Mount } from "~/types/navigation";
 import { useOperation } from "~/hooks/use-benchmark";
 import {
@@ -44,15 +44,14 @@ const MountPicker = (
 	const spaces = Workspaces();
 	return (
 		<View class="gap-4">
-			<Heading title={tr("Mount ", "挂载 ") + props.summary.name} />
+			<Heading
+				title={t("benchmark.mountTitle", { name: props.summary.name })}
+			/>
 			<Caption
 				text={
 					spaces().length
-						? tr("Choose a workspace", "选择工作区")
-						: tr(
-								"Create a workspace from the sidebar first.",
-								"请先在侧边栏创建工作区。",
-							)
+						? t("benchmark.chooseWorkspace")
+						: t("benchmark.workspaceRequired")
 				}
 			/>
 			<View testID="mount-targets" class="gap-2">
@@ -97,18 +96,15 @@ const CaseInfo = (props: {
 			<Caption text={item.prompt} />
 			<View class="flex-row items-center gap-2">
 				<Action
-					label={expanded() ? tr("Close", "关闭") : tr("Inspect", "查看")}
+					label={expanded() ? t("common.close") : t("benchmark.inspect")}
 					onPress={() => expanded.set(!expanded())}
 				/>
 				<Caption
-					text={
-						item.timeoutMinutes +
-						" min · " +
-						item.inputFiles.length +
-						tr(" inputs · ", " 个输入文件 · ") +
-						item.checks.length +
-						tr(" checks", " 项校验")
-					}
+					text={t("benchmark.caseSummary", {
+						minutes: item.timeoutMinutes,
+						inputs: item.inputFiles.length,
+						checks: item.checks.length,
+					})}
 				/>
 			</View>
 			{expanded() && (
@@ -123,7 +119,7 @@ const CaseInfo = (props: {
 							<Caption
 								text={
 									(check.kind === "answer"
-										? tr("Expected answer", "预期答案")
+										? t("benchmark.expectedAnswer")
 										: check.kind + " · " + check.path) +
 									("expected" in check ? "\n" + check.expected : "")
 								}
@@ -158,19 +154,13 @@ const Overview = (
 	async function remove() {
 		const result = await AlertDialog.show({
 			title: mount
-				? tr(
-						"Unmount this benchmark? Existing evaluation results are kept.",
-						"取消挂载此 Benchmark？已有评测结果会保留。",
-					)
-				: tr(
-						"Archive this benchmark? Existing mounts and results remain available.",
-						"归档此 Benchmark？已有挂载和结果仍可访问。",
-					),
+				? t("benchmark.confirmUnmount")
+				: t("benchmark.confirmArchive"),
 			actions: [
-				{ id: "cancel", label: tr("Cancel", "取消"), role: "cancel" },
+				{ id: "cancel", label: t("common.cancel"), role: "cancel" },
 				{
 					id: "remove",
-					label: mount ? tr("Unmount", "取消挂载") : tr("Archive", "归档"),
+					label: mount ? t("benchmark.unmount") : t("benchmark.archive"),
 					role: "destructive",
 				},
 			],
@@ -196,10 +186,9 @@ const Overview = (
 					</Text>
 					<Caption
 						text={
-							tr("Version ", "版本 ") +
-							detail.versionNumber +
+							t("benchmark.version", { version: detail.versionNumber }) +
 							" · " +
-							(personal ? tr("MySelf", "本人") : tr("Platform", "平台"))
+							(personal ? t("catalog.myself") : t("catalog.platform"))
 						}
 					/>
 				</View>
@@ -208,10 +197,9 @@ const Overview = (
 						<View class="flex-row flex-wrap gap-2">
 							{mount.versionId !== summary.versionId && (
 								<Action
-									label={
-										tr("Update to version ", "更新到版本 ") +
-										summary.versionNumber
-									}
+									label={t("benchmark.updateVersion", {
+										version: summary.versionNumber,
+									})}
 									onPress={() =>
 										action.run(
 											() =>
@@ -226,9 +214,7 @@ const Overview = (
 								/>
 							)}
 							<Action
-								label={
-									mount.pinned ? tr("Unpin", "取消置顶") : tr("Pin", "置顶")
-								}
+								label={mount.pinned ? t("common.unpin") : t("common.pin")}
 								onPress={() =>
 									action.run(
 										() =>
@@ -243,11 +229,11 @@ const Overview = (
 							/>
 							<Action
 								primary
-								label={tr("Configure evaluation", "配置评测")}
+								label={t("benchmark.configure")}
 								onPress={() => navigate({ name: "configure", detail, mount })}
 							/>
 							<Action
-								label={tr("Unmount", "取消挂载")}
+								label={t("benchmark.unmount")}
 								onPress={() => remove().catch(report)}
 							/>
 						</View>
@@ -255,9 +241,7 @@ const Overview = (
 						!summary.archived && (
 							<View class="flex-row flex-wrap gap-2">
 								<Action
-									label={
-										personal ? tr("Edit", "编辑") : tr("Duplicate", "创建副本")
-									}
+									label={personal ? t("common.edit") : t("benchmark.duplicate")}
 									onPress={() =>
 										action.run(
 											() =>
@@ -272,13 +256,13 @@ const Overview = (
 								/>
 								{personal && (
 									<Action
-										label={tr("Archive", "归档")}
+										label={t("benchmark.archive")}
 										onPress={() => remove().catch(report)}
 									/>
 								)}
 								<Action
 									primary
-									label={tr("Mount", "挂载")}
+									label={t("catalog.mount")}
 									onPress={() => navigate({ name: "mount", summary })}
 								/>
 							</View>
@@ -311,7 +295,7 @@ const Mounted = (props: MountedProps) => {
 					navigate={props.navigate}
 				/>
 			) : (
-				<Caption text={tr("Loading…", "加载中…")} />
+				<Caption text={t("common.loading")} />
 			)}
 		</View>
 	);
@@ -364,9 +348,7 @@ const BenchmarkLibrary = (props: Partial<Pick<MountedProps, "mount">>) => {
 							onPress={() => navigate({ name: "catalog" })}
 						>
 							<Icon icon={ChevronLeft} />
-							<Text class="text-sm text-foreground">
-								{tr("Back to benchmarks", "返回 Benchmark")}
-							</Text>
+							<Text class="text-sm text-foreground">{t("benchmark.back")}</Text>
 						</Button>
 					</View>
 					<Scroll class="flex-1">
