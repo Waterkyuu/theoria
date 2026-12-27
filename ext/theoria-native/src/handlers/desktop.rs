@@ -1,5 +1,5 @@
 //! Native service boundary. Only safe, localized errors cross into the desktop.
-use crate::config::services::Services;
+use crate::services::desktop::Services;
 use crate::{
     RUNTIME,
     errors::{AppError, DisplayError},

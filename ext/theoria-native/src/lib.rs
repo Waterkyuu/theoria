@@ -1,6 +1,3 @@
-mod config {
-    pub(crate) mod services;
-}
 mod db {
     pub(crate) mod connection;
     pub(crate) mod migration;
@@ -71,6 +68,7 @@ mod services {
     pub(crate) mod benchmark_evaluation;
     pub(crate) mod benchmark_task;
     pub(crate) mod cleanup;
+    pub(crate) mod desktop;
     pub(crate) mod process;
     pub(crate) mod result;
     pub(crate) mod skill;
