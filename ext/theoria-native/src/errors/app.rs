@@ -242,10 +242,10 @@ mod tests {
     #[test]
     fn native_error_catalogs_have_matching_nonempty_translations() {
         let english: std::collections::BTreeMap<String, String> =
-            serde_json::from_str(include_str!("../config/locales/en-US.json"))
+            serde_json::from_str(include_str!("../i18n/locales/en-US.json"))
                 .expect("Valid error catalog");
         let chinese: std::collections::BTreeMap<String, String> =
-            serde_json::from_str(include_str!("../config/locales/zh-CN.json"))
+            serde_json::from_str(include_str!("../i18n/locales/zh-CN.json"))
                 .expect("Valid error catalog");
         assert!(english.keys().eq(chinese.keys()));
         for text in english.values().chain(chinese.values()) {

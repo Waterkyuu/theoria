@@ -8,9 +8,9 @@ use std::sync::{
 pub(crate) static ERRORS: sync::LazyLock<Translations> = sync::LazyLock::new(|| {
     Translations::from_json(concat!(
         r#"{"en":"#,
-        include_str!("config/locales/en-US.json"),
+        include_str!("i18n/locales/en-US.json"),
         r#","zh-CN":"#,
-        include_str!("config/locales/zh-CN.json"),
+        include_str!("i18n/locales/zh-CN.json"),
         "}"
     ))
     .expect("Embedded NSH error catalogs must map translation keys to strings")

@@ -39,7 +39,7 @@ id = "bun-fmt"
 name = "Check frontend formatting"
 language = "system"
 entry = "bun run client-desktop:fmt:check"
-files = '^(src/.*\.(tsx?|json)|ext/theoria-native/src/config/locales/.*\.json|bunfig\.toml)$'
+files = '^(src/.*\.(tsx?|json)|ext/theoria-native/src/i18n/locales/.*\.json|bunfig\.toml)$'
 pass_filenames = false
 
 [[repos.hooks]]
@@ -47,5 +47,5 @@ id = "nsh-check"
 name = "Check the NSH frontend and native bindings"
 language = "system"
 entry = "bun run client-desktop:typecheck"
-files = '^(src/.*\.(tsx?|json)|ext/theoria-native/src/config/locales/.*\.json|nsh\.(json|lock)|ext/theoria-native/(src/.*\.rs|Cargo\.toml)|Cargo\.(lock|toml))$'
+files = '^(src/.*\.(tsx?|json)|ext/theoria-native/src/i18n/locales/.*\.json|nsh\.(json|lock)|ext/theoria-native/(src/.*\.rs|Cargo\.toml)|Cargo\.(lock|toml))$'
 pass_filenames = false
