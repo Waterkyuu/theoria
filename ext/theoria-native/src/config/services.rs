@@ -1,8 +1,6 @@
-use crate::config::codex_config::{CodexConfigWatchEvent, CodexConfigWatcher, codex_config_paths};
 use crate::db::{connection::connect_sqlite_path, migration::Migrator};
 use crate::errors::AppError;
 use crate::libs::benchmark_verifier::SystemBenchmarkVerifier;
-use crate::libs::codex::CodexRuntimeDefaultsCache;
 use crate::libs::{claude::SystemClaudeAdapter, codex::SystemCodexAdapter};
 use crate::repositories::{
     benchmark::BenchmarkRepository, benchmark_task::BenchmarkTaskRepository,
@@ -24,8 +22,6 @@ use sea_orm_migration::MigratorTrait;
 use std::{path::PathBuf, sync::Arc};
 
 pub(crate) struct Services {
-    /// Keep subscriptions alive for as long as their caches are used.
-    _codex_watcher: Option<CodexConfigWatcher>,
     /// Workspace registrations and managed directories.
     pub(crate) workspaces: WorkspaceService,
     /// Frozen task inputs and history.
@@ -85,19 +81,6 @@ impl Services {
         );
         let task_cleanup =
             TaskCleanupService::new(tasks.clone(), snapshots.clone(), execution.clone());
-        let codex = CodexRuntimeDefaultsCache::default();
-        let cache = codex.clone();
-        // If a file cannot be watched, its adapter reads settings on each run.
-        let codex_watcher =
-            CodexConfigWatcher::start(codex_config_paths(), move |event| match event {
-                CodexConfigWatchEvent::Changed => cache.invalidate(),
-                CodexConfigWatchEvent::Failed => cache.disable(),
-            })
-            .ok()
-            .flatten();
-        if codex_watcher.is_some() {
-            codex.enable();
-        }
         Ok(Self {
             workspaces: WorkspaceService::new(workspaces.clone(), root.clone()),
             tasks: TaskService::new(
@@ -119,11 +102,10 @@ impl Services {
             ),
             task_cleanup,
             runtime: AgentRuntime {
-                codex: SystemCodexAdapter::new(codex),
+                codex: SystemCodexAdapter::watch_settings(),
                 claude: SystemClaudeAdapter::watch_settings(),
             },
             _profile: profile,
-            _codex_watcher: codex_watcher,
         })
     }
 }

@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 /// Watched settings shared by probes for one provider.
 #[derive(Clone)]
-pub(crate) struct SettingsCache<T> {
+pub(super) struct SettingsCache<T> {
     /// Share the OS subscription until the last adapter drops its cache.
     watcher: Option<Arc<Mutex<RecommendedWatcher>>>,
     /// Clones refer to the same watcher and loaded settings.
@@ -81,12 +81,12 @@ impl<T: Clone> SettingsCache<T> {
     }
 
     /// The watcher has started delivering notifications.
-    pub(crate) fn enable(&self) {
+    pub(super) fn enable(&self) {
         self.state().enabled = true;
     }
 
     /// Watcher failure makes all pending and cached settings stale.
-    pub(crate) fn disable(&self) {
+    pub(super) fn disable(&self) {
         let mut state = self.state();
         state.enabled = false;
         state.revision += 1;
@@ -94,7 +94,7 @@ impl<T: Clone> SettingsCache<T> {
     }
 
     /// A settings file was changed or replaced.
-    pub(crate) fn invalidate(&self) {
+    pub(super) fn invalidate(&self) {
         let mut state = self.state();
         state.revision += 1;
         state.value = None;
@@ -178,5 +178,27 @@ mod tests {
         let cache = SettingsCache::watch([root.path().join("missing/settings.json")]);
         assert_eq!(cache.load(|| Ok(1)).unwrap(), 1);
         assert_eq!(cache.load(|| Ok(2)).unwrap(), 2);
+    }
+    #[test]
+    fn accepts_mutations_for_an_exact_codex_config_path() {
+        let config_path = PathBuf::from("/home/test/.codex/config.toml");
+        let event = Event::new(EventKind::Any).add_path(config_path.clone());
+
+        assert!(event_affects_config(&event, &[config_path]));
+    }
+
+    #[test]
+    fn ignores_reads_and_unrelated_files_in_the_codex_directory() {
+        let config_path = PathBuf::from("/home/test/.codex/config.toml");
+        let read_event = Event::new(EventKind::Access(AccessKind::Close(AccessMode::Read)))
+            .add_path(config_path.clone());
+        let unrelated_event =
+            Event::new(EventKind::Any).add_path(PathBuf::from("/home/test/.codex/auth.json"));
+
+        assert!(!event_affects_config(
+            &read_event,
+            std::slice::from_ref(&config_path)
+        ));
+        assert!(!event_affects_config(&unrelated_event, &[config_path]));
     }
 }

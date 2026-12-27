@@ -1070,7 +1070,7 @@ mod tests {
                 .unwrap();
             let work = tokio::spawn(async move {
                 let runtime = crate::services::agent_runtime::AgentRuntime {
-                    codex: crate::libs::codex::SystemCodexAdapter::new(Default::default()),
+                    codex: Default::default(),
                     claude: Default::default(),
                 };
                 service

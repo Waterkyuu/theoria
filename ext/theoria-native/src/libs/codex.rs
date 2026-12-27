@@ -1,7 +1,6 @@
 pub(crate) mod activity;
 
 use super::process::{read_stream_events, terminate_child};
-use crate::config::codex_config::codex_config_paths;
 use crate::errors::AppError;
 use crate::libs::agent::{
     AgentAdapter, AgentExecutionConfig, AgentSessionRunOutput, AgentStatusAdapter,
@@ -13,7 +12,7 @@ use serde::Deserialize;
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
 use std::io::{self, Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
@@ -25,16 +24,17 @@ const CODEX_RUN_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 const MAX_CODEX_CONFIG_BYTES: u64 = 1024 * 1024;
 const EVENT_QUEUE_CAPACITY: usize = 64;
 
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub(crate) struct SystemCodexAdapter {
     /// Shared cache of effective runtime defaults used by configuration reads.
     runtime_defaults_cache: CodexRuntimeDefaultsCache,
 }
 
 impl SystemCodexAdapter {
-    pub(crate) fn new(runtime_defaults_cache: CodexRuntimeDefaultsCache) -> Self {
+    /// Reuse local defaults only while their source files are being watched.
+    pub(crate) fn watch_settings() -> Self {
         Self {
-            runtime_defaults_cache,
+            runtime_defaults_cache: CodexRuntimeDefaultsCache::watch(codex_config_paths()),
         }
     }
 }
@@ -249,7 +249,7 @@ struct CodexRuntimeDefaults {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct CodexRuntimeSettings {
+struct CodexRuntimeSettings {
     /// Effective model after merging explicit configuration and App Server defaults.
     model: String,
     /// Effective reasoning effort after merging configuration layers.
@@ -265,8 +265,7 @@ struct CodexConfigLayer {
 }
 
 /// Watched Codex runtime settings shared across probes.
-pub(crate) type CodexRuntimeDefaultsCache =
-    super::settings_cache::SettingsCache<CodexRuntimeSettings>;
+type CodexRuntimeDefaultsCache = super::settings_cache::SettingsCache<CodexRuntimeSettings>;
 
 #[derive(Debug, Deserialize)]
 struct AppServerTurn {
@@ -351,6 +350,28 @@ fn load_codex_runtime_settings(executable: &OsStr) -> Result<CodexRuntimeSetting
             reasoning_effort: defaults.reasoning_effort,
         })
     })
+}
+
+/// Returns the user configuration plus existing project configuration layers for the launch cwd.
+fn codex_config_paths() -> Vec<PathBuf> {
+    let mut paths = Vec::new();
+
+    if let Some(home) = dirs::home_dir() {
+        paths.push(home.join(".codex").join("config.toml"));
+    }
+
+    if let Ok(current_directory) = std::env::current_dir() {
+        for ancestor in current_directory.ancestors() {
+            let project_config = ancestor.join(".codex").join("config.toml");
+            if project_config.parent().is_some_and(Path::is_dir) {
+                paths.push(project_config);
+            }
+        }
+    }
+
+    paths.sort_unstable();
+    paths.dedup();
+    paths
 }
 
 /// Reads bounded configuration layers in precedence order without exposing unrelated settings.
