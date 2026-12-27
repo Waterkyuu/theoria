@@ -1,46 +1,50 @@
-# AGENTS.md
+# Theoria TypeScript guidance
 
-You are a professional front-end developer with years of experience in front-end engineering, performance optimization, and performance troubleshooting. You also possess a good sense of modern design aesthetics. Your technology stack is React + Tailwind CSS + TypeScript + React Query + HeroUI.
+Use TypeScript and TSX for NSH screens, interactions, and frontend state. Import Rust
+services from `theoria-native`. NSH generates declarations under `src/.nsh/`. Keep the
+NSH theme in `src/theme.json`, shared controls in `src/components/ui/` and shared
+types in `src/types/`. Read `DESIGN.md` before changing visual behavior.
+
+## Source layout
+
+```text
+src/
+├── routers/              # Map navigation state to the active page
+├── pages/
+│   └── <page>/
+│       ├── index.tsx     # Page entry and workflow
+│       └── components/   # Components used only by this page
+├── components/           # Business components shared across pages
+│   └── ui/               # Shared native controls
+├── i18n/                 # NSH catalog registration and translation types
+│   └── locales/          # One TypeScript catalog per language tag
+├── types/                # Shared type declarations
+├── constants/            # Shared static data
+├── queries/              # Query Core keys, native reads and cache policies
+├── stores/               # State shared across screens
+├── utils/                # Shared helpers
+└── hooks/                # Reactive logic and subscription cleanup
+```
+
+Keep types used by only one file beside their owner.
 
 ## Commands
 
-- `pnpm dev` - Start the development server
-- `pnpm add` - Install a dependency
-- `pnpm lint` - Run static analysis
-- `pnpm format` - Check formatting
-- `pnpm check` - Run static analysis and formatting checks
-- `pnpm test` - Run tests
-- `pnpm typecheck` - Run type checking
-- `pnpm build` - Build the project
+Run Bun commands from the repository root. Run `bun install` after dependency changes.
 
-## Git Commit Guidelines
+- Start the desktop app with `bun run client-desktop:dev`.
+- Format desktop sources and native locale files with `bun run client-desktop:fmt`.
+- Run individual checks with `bun run client-desktop:lint`, `bun run client-desktop:fmt:check`
+  or `bun run client-desktop:typecheck`.
 
-Before creating a Git commit, you must run all of the following commands in order. If any command fails, fix the issue and rerun it successfully before committing. You may skip a failure if it was not caused by your changes.
+Before committing frontend changes, run these commands in order and fix any regressions.
 
-- `pnpm typecheck`
-- `pnpm check`
-- `pnpm test`
-- `pnpm build`
+1. `bun run client-desktop:check` checks formatting, lint, TypeScript and NSH bindings.
+2. `bun run client-desktop:test` runs the headless tests in `src/`.
+3. `bun run client-desktop:build` builds the release bundle.
 
-## Project Structure
-
-```
-src/
-  api/                          # API request layer: request modules organized by business domain; client contains the request instance, authentication, and interceptors
-  stores/                       # Global Zustand state
-  components/                  # General-purpose or shared business components reused across screens and features
-    ui/                         # Base UI wrappers and design-system adaptation layer, such HeroUIs UI
-  config.ts                     # Runtime configuration, such as API, WebSocket, and baggage settings
-  hooks/                        # Reusable hooks
-  i18n/                         # Internationalization setup, language switching, and remote translation loading
-    locales/                    # Local translation files
-  routers/                      # Route containers, navigation stack definitions, and startup authentication switching
-  pages/                        # Page-level entry components
-  queries/                      # API integration with React Query
-  types/                        # Type definitions
-  utils/                        # Pure utility functions
-  tests/                        # e2e and integration
-```
+For changes spanning both layers, use `bun run check` and `bun run test` in the first
+two steps to include Rust checks and tests. Use `bun run fmt` to format both layers.
 
 ## Coding Rules
 
@@ -53,22 +57,27 @@ src/
 type UnknownRecord = Record<string, unknown>;
 
 const isRecord = (value: unknown): value is UnknownRecord => {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
+	return typeof value === "object" && value !== null && !Array.isArray(value);
 };
 
-Array.isArray()
+Array.isArray();
 
-typeof xxx === 'string' || typeof xxx === 'function'
+typeof xxx === "string" || typeof xxx === "function";
 ```
 
 ### Do Not Implement Error Handling Separately
 
-1. Shared error handling must be encapsulated in `src/utils/error.ts` and called consistently. use `handleError()` to handle error.
+1. Use `report()` in `src/utils/error.ts` for native errors. Keep sensitive data out of messages.
 
 ### TypeScript
 
+Keep the NSH entry and its test named `App.tsx` and `App.test.tsx`. Keep language tags
+in locale filenames such as `en-US.ts` and `zh-CN.ts`. Use lowercase
+kebab-case for all other TypeScript and TSX filenames, including tests. For example, use `work-results.tsx`, `benchmark-types.ts` and
+`work-results.test.tsx`. Keep component identifiers in PascalCase.
+
 1. Do not use `any` to bypass type checking. If absolutely necessary, use `unknown` and add a comment marking the risk.
-2. Types used only by the current file should be declared at module scope, after imports and before the implementation. Types reused across files should be placed in the relevant `src/types` module.
+2. Types used only by the current file should be declared at module scope, after imports and before the implementation. Types reused across files should be placed in the relevant shared types module.
 3. Every field in a type declaration / Zod schema must have a comment explaining its purpose.
 4. Use utility types such as `Partial`, `Pick`, and `Omit` appropriately to reduce duplicated type definitions.
 
@@ -80,55 +89,41 @@ The following examples show the incorrect and preferred approaches:
 
 ```tsx
 // Bad
-export const demo1 = () => {
+export const demo1 = () => {};
 
-}
-
-export const demo2 = () => {
-
-}
+export const demo2 = () => {};
 
 // Good
-const demo1 = () => {
+const demo1 = () => {};
+const demo2 = () => {};
 
-}
-const demo2 = () => {
-
-}
-
-export {
-  demo1,
-  demo2
-}
+export { demo1, demo2 };
 ```
 
 2. Keep type exports separate from value exports, as shown below:
 
 ```tsx
-export type {
-    xxx,
-    xxx
-}
+export type { xxx, xxx };
 
-export {
-    xxx,
-    xxx
-}
+export { xxx, xxx };
 ```
 
 ### Imports
+
+Use `~/` for imports across source directories, such as `~/types/work`. Keep
+relative imports for siblings and page-local components.
 
 1. Do not add blank lines between imports at the top of a file. The following examples show the incorrect and preferred approaches:
 
 ```tsx
 // Bad
-import { xxx } from "xxx"
+import { xxx } from "xxx";
 
-import { xxx } from "xxx"
+import { xxx } from "xxx";
 
 // Good
-import { xxx } from "xxx"
-import { xxx } from "xxx"
+import { xxx } from "xxx";
+import { xxx } from "xxx";
 ```
 
 ### Function Guidelines
@@ -137,7 +132,7 @@ import { xxx } from "xxx"
 2. Do not prefix function calls with `void`, for example:
 
 ```tsx
-void helloWorld()
+void helloWorld();
 ```
 
 3. Do not use generic function names such as `loadData`, `getData`, or `modifySomething`. Name functions according to their business purpose.
@@ -146,59 +141,37 @@ void helloWorld()
 
 ```tsx
 // Bad
-if (
-  user.age >= 18 &&
-  user.isActive &&
-  user.emailVerified &&
-  !user.isBanned
-) {
-  // ...
+if (user.age >= 18 && user.isActive && user.emailVerified && !user.isBanned) {
+	// ...
 }
 
 // Good
 const canAccess = (user: User) =>
-  user.age >= 18 &&
-  user.isActive &&
-  user.emailVerified &&
-  !user.isBanned;
+	user.age >= 18 && user.isActive && user.emailVerified && !user.isBanned;
 
 if (canAccess(user)) {
-  // ...
+	// ...
 }
 ```
 
 ### Styling
 
-1. Use `cn` to merge styles.
+Use NSH native Tailwind CSS 4 utilities through `class` and `classList`. Follow
+`reference/typescript/tailwindcss.md`. Use semantic tokens, NSH icons and the
+existing desktop density. Keep layouts responsive down to the minimum window
+size. Check the generated NSH declarations for a built-in component before implementing
+custom behavior. Use NSH primitives for missing controls.
 
-```tsx
-import { cn } from "cnfast";
+### Components
 
-cn("px-2 py-1", isActive && "px-4", { "text-red-500": hasError });
-// "py-1 px-4 text-red-500"
-```
-
-2. Desktop responsive design must be followed.
-
-3. Unless necessary, do not hardcode heights or widths. Prefer padding utilities such as `p-xxx` and allow the content to determine the element's size naturally. Hardcoded dimensions can create visual inconsistencies across devices and cause text truncation. Calibrate dimensions so the visual height matches the design, and do not assign arbitrary `p-xxx` values.
-
-### React
-
-1. React Compiler is enabled for this project, so there is no need to use `useMemo`, `useCallback`, or `memo`.
-
-### HTML should be clean
-
-1. Avoid embedding large amounts of JS code directly into HTML.
-
-### Splitting Hooks
-
-1. When a hook contains too much state, derived logic, side effects, or branching and becomes difficult to read or maintain, split it into smaller hooks or pure functions.
-2. Prefer extracting logic that only performs calculations, transformations, formatting, or conditional checks into standalone functions. Prefer extracting logic closely tied to the React lifecycle or reusable state into smaller hooks.
-3. Keep the public API concise after splitting and avoid exposing internal implementation details to callers.
+Preserve reactive props by reading them inside bindings. Keep complex branching
+and calculations outside JSX. Use signals for mutable interface state and clean
+up subscriptions with the owner that created them.
 
 ### i18n
 
-1. Do not hardcode any user-visible text. Add all such text to the internationalization translations.
+1. Use `t` from `nsh/i18n` for user-visible text. Keep matching keys and named placeholders such as `%{name}` in `src/i18n/locales/en-US.ts` and `src/i18n/locales/zh-CN.ts`.
+2. Register catalogs through `addTranslations` in `src/i18n/index.ts` before mounting the app. Follow the [NSH i18n guide](../.agents/skills/nsh/references/i18n.md) for type checks and fallback behavior.
 
 ### Constants
 
@@ -207,19 +180,30 @@ cn("px-2 py-1", isActive && "px-4", { "text-red-500": hasError });
 
 ### Testing
 
-1. Place unit test files in the same directory as the files they test. Do not create a separate `_test_` directory. Place integration and end-to-end tests in the `intergration` and `e2e` directories under `test`.
+1. Place unit test files in the same directory as the files they test. Do not create a separate `_test_` directory. Open `App.tsx` with `host: { params: { temporary: true } }` in `nsh/test` to isolate native data.
 2. Tests must follow the red-green-refactor development cycle. Do not write tests afterward based on the existing implementation.
 3. Do not use TDD or add tests for minor changes, such as styling updates, additional logging, icon replacements, or comment additions. Implement these changes directly.
 4. Do not write tests that inspect or assert `className`, CSS class names, or Tailwind utility classes. Test user-observable behavior instead.
 
 ### Comments
 
-1. Every function added or substantially rewritten by AI must include a comment. This requirement includes React components, hooks, utility functions, event handlers, and rendering helpers. Page, application, and routing components that accept no props and have no non-obvious constraints are exempt; do not add comments that merely restate their names or rendered content.
+1. Every function added or substantially rewritten by AI must include a comment. This requirement includes NSH components, reactive helpers, utility functions, event handlers, and rendering helpers. Page, application, and routing components that accept no props and have no non-obvious constraints are exempt; do not add comments that merely restate their names or rendered content.
 2. Comments must explain why the code is written this way, including the intent, constraints, or tradeoffs behind it. Do not merely translate or restate what the code does.
 3. Comments must include a usage example. Use JSX for component examples and TypeScript for hook and utility function examples. A usage example is not required when the function has no parameters.
 4. Keep examples concise and show the smallest usable invocation. Avoid lengthy business explanations.
 5. Never add emojis to comments.
 6. When modifying code, do not remove an existing comment without updating the corresponding code. If code that already has comments is modified, update or supplement those comments as needed.
+7. Write each type field comment on a single line above the field, including nested fields. Use the form `/** Stable activity identifier. */`.
+8. Use multiline JSDoc for function documentation. Leave a blank ` *` line between the description and `@example`. Put `@example` on its own line and its usage example on the following line. Do not put the description on the opening line.
+
+```tsx
+/**
+ * Probes only when opened so hidden setup dialogs do not start background checks.
+ *
+ * @example
+ * <BenchmarkEnvironmentSetup onChange={invalidatePreview} />
+ */
+```
 
 ### Excessive packaging is strictly prohibited
 
@@ -230,12 +214,12 @@ cn("px-2 py-1", isActive && "px-4", { "text-red-500": hasError });
 const getUserName = (user: User) => user.name;
 
 const UserCard = ({ user }: Props) => {
-  return <span>{getUserName(user)}</span>;
+	return <span>{getUserName(user)}</span>;
 };
 
 // Good
 const UserCard = ({ user }: Props) => {
-  return <span>{user.name}</span>;
+	return <span>{user.name}</span>;
 };
 ```
 
@@ -261,9 +245,9 @@ const config = createButtonConfig();
 ```tsx
 // Bad
 const useDialogVisible = () => {
-  const [visible, setVisible] = useState(false);
+	const [visible, setVisible] = useState(false);
 
-  return { visible, setVisible };
+	return { visible, setVisible };
 };
 
 // Good
@@ -272,34 +256,7 @@ const [dialogVisible, setDialogVisible] = useState(false);
 
 4. Prefer direct, readable code until abstraction clearly reduces duplication or isolates meaningful business logic.
 
-### Standard Component Definitions
+### Reference documentation
 
-1. Alert dialog: `src/components/alert-dialog.tsx`
-2. Check box: `src/components/check-box.tsx`
-3. Drawer: `src/components/drawer.tsx`
-4. Dropdown menu: `src/components/dropdown-menu.tsx`
-5. Empty state: `src/components/empty-state.tsx`
-6. Loading state: `src/components/loading.tsx`
-7. Modal: `src/components/modal-provider.tsx`
-8. Popover: `src/components/popover.tsx`
-9. Search box: `src/components/search-box.tsx`
-10. Select: `src/components/select.tsx`
-11. Switch: `src/components/switch.tsx`
-
-### Reference Documentation
-
-Before editing, read only the references relevant to the planned change. If the scope expands, read
-the newly relevant reference before continuing.
-
-| Change                                       | Required reference                  |
-| -------------------------------------------- | ----------------------------------- |
-| Designing or changing visual UI              | `src/DESIGN.md`                     |
-| Adding, changing, or deleting tests          | `reference/react/test-code-rule.md` |
-| Styling with Tailwind CSS                    | `reference/react/tailwindcss.md`    |
-| Using Zod 4.5 schemas or APIs                | `reference/typescript/zod-v4.5.md`  |
-| Using or changing `ModalProvider`            | `reference/react/modal-provider.md` |
-| Using or changing `AlertDialog`              | `reference/react/alert-dialog.md`   |
-| Building or changing user-facing React flows | `reference/react/ux.md`             |
-
-Do not read unrelated references preemptively. Multiple references are required when a change
-crosses multiple rows.
+- Read the official NSH skills in `.agents/skills/nsh/` and `.agents/skills/nsh-design-guides/` for the relevant UI or interop task.
+- Follow `references/typescript/zod-v4.5.md` if working with Zod schemas.

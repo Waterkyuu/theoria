@@ -1,177 +1,111 @@
-import { useState } from "react";
-import { Check, ChevronDown } from "@gravity-ui/icons";
-import { Button, Toast } from "@heroui/react";
-import { cn } from "cnfast";
-import { useTranslation } from "react-i18next";
-import { PageHeader } from "@/components/share/page-header";
-import { DropdownMenu } from "@/components/ui/dropdown-menu";
-import { handleError } from "@/utils/error";
-import i18n from "@/i18n";
 import {
-	applyThemePreference,
-	getThemePreference,
-	type ThemePreference,
-} from "@/theme";
+	batch,
+	locale,
+	localeSettings,
+	Scroll,
+	setColorScheme,
+	signal,
+	Storage,
+	Text,
+	View,
+} from "nsh";
+import { Desktop } from "theoria-native";
+import { Header, Heading } from "~/components/ui/controls";
+import { setLocale, t } from "nsh/i18n";
+import { Preference } from "./components/preference";
 
-type LanguageOption = "zh-CN" | "en-US";
+const APPEARANCE = "theoria.appearance";
 
-const THEME_OPTIONS = ["system", "light", "dark"] as const;
-const LANGUAGE_OPTIONS = ["zh-CN", "en-US"] as const;
+const LANGUAGE = "theoria.language";
 
-const SettingsPage = () => {
-	const { t } = useTranslation();
-	const [themePreference, setThemePreference] =
-		useState<ThemePreference>(getThemePreference);
-	const activeLanguage: LanguageOption = i18n.resolvedLanguage?.startsWith("zh")
-		? "zh-CN"
-		: "en-US";
+const mode = signal("System");
 
-	/**
-	 * Applies the selected theme immediately and keeps the Dropdown label in sync.
-	 *
-	 * @example
-	 * changeTheme("dark");
-	 */
-	const changeTheme = (preference: ThemePreference) => {
-		applyThemePreference(preference);
-		setThemePreference(preference);
+/**
+ * Keep the original preference keys and match language to supported locales.
+ *
+ * @example
+ * applyPreference(LANGUAGE, "zh-CN")
+ */
+const applyPreference = (key: string, value: string) => {
+	if (key === LANGUAGE) {
+		const tag = value.startsWith("zh") ? "zh-CN" : "en-US";
+		Desktop.setLocale(tag);
+		setLocale(tag);
+	} else {
+		const choice = value === "Dark" || value === "Light" ? value : "System";
+		setColorScheme(
+			choice === "Dark" ? "dark" : choice === "Light" ? "light" : "system",
+		);
+		mode.set(choice);
+	}
+};
+
+/**
+ * Apply saved preferences before creating labels and opening the database.
+ */
+const loadPreferences = async () => {
+	const [appearance, tag] = await Promise.all([
+		Storage.getItem(APPEARANCE),
+		Storage.getItem(LANGUAGE),
+	]);
+	batch(() => {
+		applyPreference(APPEARANCE, appearance ?? "System");
+		applyPreference(
+			LANGUAGE,
+			tag ??
+				localeSettings().languages.find((item) =>
+					/^(zh|en)(-|$)/i.test(item),
+				) ??
+				locale(),
+		);
+	});
+};
+
+const Settings = () => {
+	const title = () => t("sidebar.settings");
+	const save = async (key: string, value: string) => {
+		await Storage.setItem(key, value);
+		applyPreference(key, value);
 	};
-
-	/**
-	 * Uses i18next's existing persistence boundary for the selected application language.
-	 *
-	 * @example
-	 * changeLanguage("en-US");
-	 */
-	const changeLanguage = async (language: LanguageOption) => {
-		try {
-			await i18n.changeLanguage(language);
-			Toast.toast.success(i18n.t("settings.language.success"));
-		} catch (error) {
-			handleError(
-				error,
-				"Language change failed",
-				true,
-				i18n.t("settings.language.failed"),
-			);
-		}
-	};
-
-	const themeValue = t(`settings.theme.options.${themePreference}`);
-	const languageValue = t(`settings.language.options.${activeLanguage}`);
-
 	return (
-		<main className="flex h-[100dvh] min-w-0 flex-1 flex-col overflow-hidden bg-canvas max-md:h-[calc(100dvh-4rem)]">
-			<PageHeader>
-				<p className="text-body-sm font-medium text-charcoal">
-					{t("settings.title")}
-				</p>
-			</PageHeader>
-
-			<div className="main-content-layout min-h-0 flex-1 overflow-y-auto">
-				<div className="mx-auto max-w-3xl">
-					<h1 className="font-primary text-[28px] font-semibold leading-[34px] text-ink">
-						{t("settings.title")}
-					</h1>
-					<p className="mt-sm max-w-xl text-[15px] leading-5 text-charcoal">
-						{t("settings.description")}
-					</p>
-
-					<div className="mt-8 overflow-hidden rounded-lg border border-hairline bg-surface-card">
-						<section className="flex flex-col items-start justify-between gap-lg p-xl sm:flex-row sm:items-center">
-							<div className="max-w-lg">
-								<h2 className="text-body-md font-semibold text-ink">
-									{t("settings.theme.title")}
-								</h2>
-								<p className="mt-xs text-body-sm text-charcoal">
-									{t("settings.theme.description")}
-								</p>
-							</div>
-							<DropdownMenu
-								headerKey="settings.theme.menuTitle"
-								itemClassName="min-w-40"
-								items={THEME_OPTIONS.map((preference) => ({
-									icon: (
-										<Check
-											aria-hidden="true"
-											className={cn(
-												"size-4",
-												themePreference !== preference && "invisible",
-											)}
-										/>
-									),
-									id: preference,
-									labelKey: `settings.theme.options.${preference}`,
-								}))}
-								onAction={changeTheme}
-								placement="bottom end"
-								trigger={
-									<Button
-										aria-label={t("settings.theme.selectorLabel", {
-											value: themeValue,
-										})}
-										className="h-9 min-w-36 justify-between rounded-md border border-hairline bg-canvas px-md text-body-sm font-medium text-ink shadow-none outline-none hover:bg-surface-soft focus-visible:ring-2 focus-visible:ring-focus-ring"
-										variant="ghost"
-									>
-										{themeValue}
-										<ChevronDown
-											aria-hidden="true"
-											className="size-4 text-mute"
-										/>
-									</Button>
-								}
+		<View class="flex-1">
+			<Header title={title()} />
+			<Scroll class="flex-1">
+				<View class="p-6">
+					<View class="w-full max-w-[768px] self-center">
+						<Heading title={title()} />
+						<Text class="mt-2 max-w-[576px] text-[15px] leading-5 text-secondary-foreground">
+							{t("settings.description")}
+						</Text>
+						<View class="mt-8 rounded-[12px] border border-border bg-card">
+							<Preference
+								title={t("settings.theme")}
+								description={t("settings.themeHelp")}
+								options={{
+									System: t("settings.system"),
+									Light: t("settings.light"),
+									Dark: t("settings.dark"),
+								}}
+								value={mode()}
+								select={(value) => save(APPEARANCE, value)}
 							/>
-						</section>
-
-						<section className="flex flex-col items-start justify-between gap-lg border-t border-hairline p-xl sm:flex-row sm:items-center">
-							<div className="max-w-lg">
-								<h2 className="text-body-md font-semibold text-ink">
-									{t("settings.language.title")}
-								</h2>
-								<p className="mt-xs text-body-sm text-charcoal">
-									{t("settings.language.description")}
-								</p>
-							</div>
-							<DropdownMenu
-								headerKey="settings.language.menuTitle"
-								itemClassName="min-w-40"
-								items={LANGUAGE_OPTIONS.map((language) => ({
-									icon: (
-										<Check
-											aria-hidden="true"
-											className={cn(
-												"size-4",
-												activeLanguage !== language && "invisible",
-											)}
-										/>
-									),
-									id: language,
-									labelKey: `settings.language.options.${language}`,
-								}))}
-								onAction={changeLanguage}
-								placement="bottom end"
-								trigger={
-									<Button
-										aria-label={t("settings.language.selectorLabel", {
-											value: languageValue,
-										})}
-										className="h-9 min-w-36 justify-between rounded-md border border-hairline bg-canvas px-md text-body-sm font-medium text-ink shadow-none outline-none hover:bg-surface-soft focus-visible:ring-2 focus-visible:ring-focus-ring"
-										variant="ghost"
-									>
-										{languageValue}
-										<ChevronDown
-											aria-hidden="true"
-											className="size-4 text-mute"
-										/>
-									</Button>
-								}
+							<View class="h-px bg-border" />
+							<Preference
+								title={t("settings.language")}
+								description={t("settings.languageHelp")}
+								options={{
+									"en-US": t("settings.english"),
+									"zh-CN": t("settings.chinese"),
+								}}
+								value={locale()}
+								select={(value) => save(LANGUAGE, value)}
 							/>
-						</section>
-					</div>
-				</div>
-			</div>
-		</main>
+						</View>
+					</View>
+				</View>
+			</Scroll>
+		</View>
 	);
 };
 
-export default SettingsPage;
+export { Settings, loadPreferences };

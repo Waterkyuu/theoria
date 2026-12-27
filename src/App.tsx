@@ -1,13 +1,63 @@
-import { Toast } from "@heroui/react";
-import { QueryClientProvider } from "@tanstack/react-query";
-import { queryClient } from "@/queries/client";
-import { AppRouter } from "@/routers";
+import "~/i18n/index";
+import { host, mount, resource, Text, View } from "nsh";
+import { Window } from "nsh/desktop";
+import { Desktop } from "theoria-native";
+import { Action, Caption, Heading } from "~/components/ui/controls";
+import { notice, notify } from "~/stores/desktop";
+import { t } from "nsh/i18n";
+import { loadPreferences } from "~/pages/settings/index";
+import { Shell } from "~/components/shell";
+import { Screen } from "~/routers/index";
 
-const App = () => (
-	<QueryClientProvider client={queryClient}>
-		<AppRouter />
-		<Toast.Provider maxVisibleToasts={3} placement="top end" width={420} />
-	</QueryClientProvider>
-);
+const App = () => {
+	const ready = resource(async () => {
+		await loadPreferences();
+		await Desktop.open(host.params.temporary === true);
+		return true;
+	});
+	return (
+		<View class="flex-1 bg-background text-foreground">
+			<If
+				when={ready()}
+				else={
+					<View class="flex-1 items-center justify-center gap-3">
+						<Heading title="Theoria" />
+						<If when={ready.error()} else={<Caption text={t("app.opening")} />}>
+							<Caption text={String(ready.error())} />
+							<Action label={t("app.retry")} onPress={() => ready.refetch()} />
+						</If>
+					</View>
+				}
+			>
+				<Shell>
+					<View class="flex-1 min-w-0">
+						<If when={notice()}>
+							<View class="flex-row items-center gap-3 bg-muted p-2">
+								<Text class="flex-1 text-sm">{notice()}</Text>
+								<Action label={t("app.dismiss")} onPress={() => notify("")} />
+							</View>
+						</If>
+						{Screen()}
+					</View>
+				</Shell>
+			</If>
+		</View>
+	);
+};
 
-export default App;
+mount(() => (
+	<Window
+		id="main"
+		title="Theoria"
+		restoreBounds
+		defaultSize={{ width: 1120, height: 720 }}
+		minSize={{ width: 840, height: 600 }}
+		titleBar={{
+			style: "hidden",
+			height: 44,
+			controlsOffset: { x: 14, y: 20 },
+		}}
+	>
+		{App}
+	</Window>
+));

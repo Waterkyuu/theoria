@@ -1,0 +1,51 @@
+#:schema https://www.schemastore.org/prek.json
+[[repos]]
+repo = "local"
+
+[[repos.hooks]]
+id = "rustfmt"
+name = "Check Rust formatting"
+language = "system"
+entry = "bun run rust:fmt:check"
+files = '^ext/theoria-native/(src|tests)/.*\.rs$'
+pass_filenames = false
+
+[[repos.hooks]]
+id = "clippy"
+name = "Lint Rust targets"
+language = "system"
+entry = "bun run rust:lint"
+files = '^ext/theoria-native/(src|tests)/.*\.rs$'
+pass_filenames = false
+
+[[repos.hooks]]
+id = "cargo-check"
+name = "Check Rust manifests"
+language = "system"
+entry = "bun run rust:typecheck"
+files = '^(Cargo\.(lock|toml)|ext/theoria-native/Cargo\.toml)$'
+pass_filenames = false
+
+[[repos.hooks]]
+id = "bun-lint"
+name = "Lint the frontend"
+language = "system"
+entry = "bun run client-desktop:lint"
+files = '^(src/.*\.tsx?|bunfig\.toml)$'
+pass_filenames = false
+
+[[repos.hooks]]
+id = "bun-fmt"
+name = "Check frontend formatting"
+language = "system"
+entry = "bun run client-desktop:fmt:check"
+files = '^(src/.*\.(tsx?|json)|ext/theoria-native/src/i18n/locales/.*\.json|bunfig\.toml)$'
+pass_filenames = false
+
+[[repos.hooks]]
+id = "nsh-check"
+name = "Check the NSH frontend and native bindings"
+language = "system"
+entry = "bun run client-desktop:typecheck"
+files = '^(src/.*\.(tsx?|json)|ext/theoria-native/src/i18n/locales/.*\.json|nsh\.(json|lock)|ext/theoria-native/(src/.*\.rs|Cargo\.toml)|Cargo\.(lock|toml))$'
+pass_filenames = false

@@ -1,18 +1,10 @@
 # Logs
 logs
 *.log
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-pnpm-debug.log*
-lerna-debug.log*
-
-node_modules
-dist
-dist-ssr
-coverage
-*.tsbuildinfo
 *.local
+
+# Cargo build output and local desktop bundles
+/target
 
 # Editor directories and files
 .idea
@@ -32,3 +24,7 @@ docs
 
 
 design-qa.md
+
+# NSH generated hosts, declaration files and frontend tools
+.nsh/
+node_modules/

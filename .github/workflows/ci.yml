@@ -14,55 +14,31 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  RUST_TEST_THREADS: "2"
+
 jobs:
-  frontend:
-    name: Frontend quality
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    env:
-      HUSKY: 0
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
-
-      - name: Install pnpm
-        uses: pnpm/action-setup@v6
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: pnpm
-          cache-dependency-path: pnpm-lock.yaml
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Type-check
-        run: pnpm typecheck
-
-      - name: Check formatting and lint rules
-        run: pnpm check
-
-      - name: Run frontend tests
-        run: pnpm test
-
-      - name: Build frontend
-        run: pnpm build
-
   rust:
-    name: Rust (${{ matrix.os }})
+    name: Desktop (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         os:
+          - ubuntu-24.04
           - macos-latest
-          # - windows-latest # Temporarily disabled.
+          - windows-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+
+      - name: Install Linux desktop dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config libgtk-4-dev libsqlite3-dev
+          pkg-config --atleast-version=4.14 gtk4
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -71,17 +47,40 @@ jobs:
 
       - name: Restore Rust cache
         uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: ./src-tauri -> target
 
       - name: Check Rust formatting
-        run: cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check
+        run: cargo fmt --all -- --check
 
       - name: Run Clippy
-        run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --all-features -- -D warnings
+        run: cargo clippy --locked --all-targets --all-features -- -D warnings
 
       - name: Run Rust tests
-        run: cargo test --manifest-path src-tauri/Cargo.toml --all-features
+        run: cargo test --locked --all-features
 
       - name: Check Rust targets
-        run: cargo check --manifest-path src-tauri/Cargo.toml --all-targets --all-features
+        run: cargo check --locked --all-targets --all-features
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.5.0"
+
+      - name: Set up Native Shell
+        uses: native-shell/setup-nsh@v1
+        with:
+          version: "0.11.0"
+
+      - name: Validate TSX and test the native desktop
+        run: |
+          bun install
+          bun run client-desktop:check
+          bun run test
+          bun run build
+
+      - name: Prepare Python verifier image
+        if: runner.os == 'Linux'
+        run: docker pull python:3.13.18-slim
+
+      - name: Test container verifier isolation and publication
+        if: runner.os == 'Linux'
+        run: cargo test --locked --all-features libs::benchmark_verifier::tests::python_validator_ -- --ignored

@@ -1,53 +1,31 @@
-import { Toast } from "@heroui/react";
-import "@testing-library/jest-dom/vitest";
-import { render, screen } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import SettingsPage from ".";
+import { expect, open, test } from "nsh/test";
 
-describe("SettingsPage", () => {
-	beforeEach(() => {
-		document.documentElement.removeAttribute("data-theme");
+test("language follows the preferred language and switching updates the sidebar and settings", async () => {
+	const app = await open("../../App.tsx", {
+		host: { params: { temporary: true } },
+		platform: "macos",
+		locale: "en-US",
+		localeSettings: { languages: ["zh-CN", "en-US"] },
 	});
+	await app.waitFor("text:应用设置");
+	await app.press("text:应用设置");
+	await app.press("text:简体中文");
+	await app.chooseMenuItem("English");
+	await app.waitFor("text:Language");
+	expect(app.texts()).toContain("New Task");
+	await app.press("text:English");
+	await app.chooseMenuItem("简体中文");
+	await app.waitFor("text:语言");
+	expect(app.texts()).toContain("新任务");
+});
 
-	it("applies and remembers the selected dark theme", async () => {
-		const user = userEvent.setup();
-		const firstRender = render(<SettingsPage />);
-
-		await user.click(
-			screen.getByRole("button", { name: "主题，当前：跟随系统" }),
-		);
-		await user.click(await screen.findByRole("menuitem", { name: "深色" }));
-
-		expect(document.documentElement).toHaveAttribute("data-theme", "dark");
-		expect(
-			screen.getByRole("button", { name: "主题，当前：深色" }),
-		).toBeInTheDocument();
-
-		firstRender.unmount();
-		render(<SettingsPage />);
-
-		expect(
-			screen.getByRole("button", { name: "主题，当前：深色" }),
-		).toBeInTheDocument();
+test("saved language overrides the device language when starting the app", async () => {
+	const app = await open("../../App.tsx", {
+		host: { params: { temporary: true } },
+		platform: "macos",
+		locale: "en-US",
+		storage: { "theoria.language": "zh-CN" },
 	});
-
-	it("switches the application language from its Dropdown", async () => {
-		const user = userEvent.setup();
-		const toastSuccess = vi.spyOn(Toast.toast, "success");
-		render(<SettingsPage />);
-
-		await user.click(
-			screen.getByRole("button", { name: "语言，当前：简体中文" }),
-		);
-		await user.click(await screen.findByRole("menuitem", { name: "English" }));
-
-		expect(
-			screen.getByRole("heading", { name: "App settings", level: 1 }),
-		).toBeInTheDocument();
-		expect(
-			screen.getByRole("button", { name: "Language, current: English" }),
-		).toBeInTheDocument();
-		expect(toastSuccess).toHaveBeenCalledWith("Language changed");
-	});
+	await app.waitFor("text:应用设置");
+	expect(app.texts()).toContain("新任务");
 });

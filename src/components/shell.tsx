@@ -1,0 +1,597 @@
+import {
+	batch,
+	computed,
+	type JSX,
+	LayoutAnimation,
+	reduceMotion,
+	Scroll,
+	signal,
+	type Signal,
+	Text,
+	View,
+} from "nsh";
+import { Button, Menu, MenuItem } from "nsh/base";
+import { Icon } from "nsh-icon";
+import {
+	ChartColumn,
+	ChevronDown,
+	ChevronRight,
+	Columns3,
+	Ellipsis,
+	Folder,
+	FolderOpen,
+	PanelLeft,
+	Pin,
+	PinOff,
+	Plus,
+	Puzzle,
+	Settings,
+	SquarePen,
+	Target,
+	Terminal,
+	Trash2,
+} from "nsh-icon-lucide";
+import { Shell as Native } from "theoria-native";
+import {
+	collapsed,
+	go,
+	page,
+	refresh,
+	Workspaces,
+	workspace,
+} from "~/stores/desktop";
+import {
+	type Mount,
+	type Page,
+	type Workspace,
+	type TaskSummary,
+} from "~/types/navigation";
+import { report } from "~/utils/error";
+import { t } from "nsh/i18n";
+import { WorkspaceDialog, type Edit } from "./workspace-dialog";
+import { useQuery } from "~/hooks/use-query";
+import { taskList } from "~/queries/task";
+import { mountedSkills } from "~/queries/skill";
+import { workspaces, workspaceMounts } from "~/queries/workspace";
+
+type NavProps = {
+	/** Top-level destination. */
+	name: Exclude<Page["name"], "work" | "benchmark">;
+	/** Native icon from the shared Lucide set. */
+	icon: string;
+	/** Visible localized name. */
+	label: string;
+};
+
+type SectionProps = {
+	/** Sidebar section heading. */
+	label: string;
+	/** Parent-owned disclosure state. */
+	open: Signal<boolean>;
+	/** Accessible name of the adjacent plus action. */
+	addLabel: string;
+	/** Start the matching creation flow. */
+	add: () => void;
+};
+
+type GroupProps = Pick<NavProps, "label" | "icon"> & {
+	/** Number of items available before expansion. */
+	count: number;
+	/** Expand task groups when a workspace is first shown. */
+	expanded?: boolean;
+	/** Rows scoped to the current workspace. */
+	children: JSX.Element;
+};
+
+type ActionsProps = {
+	/** Subject of the menu. */
+	item: Workspace | TaskSummary;
+	/** Reveal secondary controls while the row is hovered. */
+	visible: boolean;
+};
+
+const edit = signal<Edit | null>(null);
+
+/**
+ * Change scope and route together so the composer never sees the previous workspace.
+ *
+ * @example
+ * compose(workspaceId)
+ */
+const compose = (id: string | null = null) => {
+	batch(() => {
+		workspace.set(id);
+		go({ name: "compose" });
+	});
+};
+
+/**
+ * Keep navigation mounted so collapsing preserves folder disclosure and task drafts.
+ */
+const ToggleSidebar = () => {
+	return (
+		<Button
+			accessibilityLabel={
+				collapsed() ? t("sidebar.expand") : t("sidebar.collapse")
+			}
+			onPress={() => {
+				if (!reduceMotion()) LayoutAnimation.easeInEaseOut();
+				collapsed.update((v) => !v);
+			}}
+			class="rounded-sm text-accent-foreground hover:bg-sidebar-accent focus-visible:bg-sidebar-accent transition duration-150 motion-reduce:transition-none active:opacity-70"
+		>
+			<Icon icon={PanelLeft} size={16} />
+		</Button>
+	);
+};
+
+/**
+ * Personal work details keep New Task highlighted until the user switches context.
+ *
+ * @example
+ * <Nav name="board" icon={Columns3} label="Run board" />
+ */
+const Nav = (props: NavProps) => {
+	const active = computed(() =>
+		props.name === "compose"
+			? workspace() === null &&
+				(page().name === "compose" || page().name === "work")
+			: page().name === props.name,
+	);
+	return (
+		<Button
+			onPress={() =>
+				props.name === "compose" ? compose() : go({ name: props.name })
+			}
+			class="h-9 flex-row items-center gap-2 rounded-[8px] px-2 hover:bg-sidebar-accent focus-visible:bg-sidebar-accent transition duration-150 motion-reduce:transition-none active:opacity-70"
+			classList={{ "bg-sidebar-accent": active() }}
+		>
+			<Icon icon={props.icon} size={16} />
+			<Text
+				class="flex-1 truncate"
+				classList={{
+					"text-sm": props.name === "settings",
+					"text-[16px]": props.name !== "settings",
+					"font-medium": active(),
+				}}
+			>
+				{props.label}
+			</Text>
+		</Button>
+	);
+};
+
+/**
+ * Keep creation reachable even while the corresponding section is closed.
+ *
+ * @example
+ * <Section open={recent} label="Recent" addLabel="New Task" add={() => compose()} />
+ */
+const Section = (props: SectionProps) => {
+	return (
+		<View class="h-[34px] flex-row items-center justify-between text-accent-foreground">
+			<Button
+				class="flex-row items-center gap-1 hover:text-foreground"
+				onPress={() => props.open.update((open) => !open)}
+			>
+				<Text class="text-[15px] font-semibold">{props.label}</Text>
+				<Icon icon={props.open() ? ChevronDown : ChevronRight} size={16} />
+			</Button>
+			<Button
+				accessibilityLabel={props.addLabel}
+				class="rounded-sm hover:text-foreground"
+				onPress={props.add}
+			>
+				<Icon icon={Plus} size={16} />
+			</Button>
+		</View>
+	);
+};
+
+/**
+ * Share the workspace registry with the composer and pickers across page changes.
+ *
+ * @example
+ * <Shell><Compose /></Shell>
+ */
+const Shell = (props: {
+	/** Routed content remains mounted when the sidebar collapses. */
+	children: JSX.Element;
+}) => {
+	const folders = signal(true);
+	const recent = signal(true);
+	const roots = useQuery(workspaces);
+	const spaces = computed(() => roots().data ?? []);
+	const history = useQuery(() => taskList(null));
+
+	return (
+		<View class="flex-1 flex-row bg-background text-foreground">
+			<View
+				testID="sidebar"
+				class="w-[287px] shrink-0 border-r border-sidebar-border bg-sidebar"
+				classList={{ hidden: collapsed() }}
+			>
+				<Scroll class="flex-1" contentClass="px-[14px]">
+					<View
+						desktop={{ windowDrag: true }}
+						class="h-11 flex-row items-center justify-end"
+					>
+						<ToggleSidebar />
+					</View>
+					<View class="h-[38px] items-start justify-center">
+						<Button onPress={() => compose()}>
+							<Text
+								style={{ fontFamily: "Georgia" }}
+								class="text-[20px] font-bold"
+							>
+								theoria
+							</Text>
+						</Button>
+					</View>
+					<View class="mt-[9px] gap-1">
+						<Nav name="compose" icon={Target} label={t("sidebar.newTask")} />
+						<Nav name="agents" icon={Terminal} label={t("sidebar.agents")} />
+						<Nav
+							name="skills"
+							icon={Puzzle}
+							label={t("sidebar.skillLibrary")}
+						/>
+						<Nav
+							name="benchmarks"
+							icon={ChartColumn}
+							label={t("sidebar.benchmark")}
+						/>
+						<Nav name="board" icon={Columns3} label={t("sidebar.board")} />
+					</View>
+					<View class="mt-4">
+						<Section
+							label={t("sidebar.workspaces")}
+							open={folders}
+							addLabel={t("sidebar.addWorkspace")}
+							add={() => edit.set({ type: "create" })}
+						/>
+						<If when={folders()}>
+							<Each of={spaces()} key={(w) => w.id}>
+								{(space) => <WorkspaceRow space={space()} />}
+							</Each>
+						</If>
+						<Section
+							label={t("sidebar.recent")}
+							open={recent}
+							addLabel={t("sidebar.newRecentTask")}
+							add={() => compose()}
+						/>
+						<If when={recent()}>
+							<Each of={history().data} key={(t) => t.id}>
+								{(task) => <TaskRow task={task()} />}
+							</Each>
+						</If>
+					</View>
+				</Scroll>
+				<View class="px-[18px] pb-[11px] pt-1">
+					<Nav name="settings" icon={Settings} label={t("sidebar.settings")} />
+				</View>
+			</View>
+			<Workspaces.Provider value={spaces}>{props.children}</Workspaces.Provider>
+			<If when={collapsed()}>
+				<View class="absolute left-[96px] top-[14px] z-10">
+					<ToggleSidebar />
+				</View>
+			</If>
+			<If when={edit()}>
+				{(change) => (
+					<WorkspaceDialog
+						edit={change()}
+						close={() => edit.set(null)}
+						compose={compose}
+					/>
+				)}
+			</If>
+		</View>
+	);
+};
+
+/**
+ * Reopening the selected workspace toggles the tree without resetting its composer.
+ *
+ * @example
+ * <WorkspaceRow space={space()} />
+ */
+const WorkspaceRow = (props: {
+	/** Registration providing the workspace tree and actions. */
+	space: Workspace;
+}) => {
+	const open = signal(true);
+	const hover = signal(false);
+	const active = computed(() => workspace() === props.space.id);
+	/**
+	 * Apply navigation only after the row has received a deliberate press.
+	 */
+	const select = () => {
+		if (active() && page().name === "compose") {
+			open.update((v) => !v);
+		} else {
+			open.set(true);
+			compose(props.space.id);
+		}
+	};
+	return (
+		<View>
+			<View
+				class="h-8 flex-row items-center gap-2 rounded-[8px] pr-2 hover:bg-sidebar-accent focus-visible:bg-sidebar-accent transition duration-150 motion-reduce:transition-none active:opacity-70"
+				classList={{ "bg-sidebar-accent": active() }}
+				onMouseEnter={() => hover.set(true)}
+				onMouseLeave={() => hover.set(false)}
+			>
+				<Button
+					class="h-full min-w-0 flex-1 flex-row items-center gap-2 px-2"
+					onPress={select}
+				>
+					<Icon icon={open() ? FolderOpen : Folder} size={16} />
+					<Text class="flex-1 truncate text-[16px]">{props.space.name}</Text>
+				</Button>
+				<Button
+					class="text-muted-foreground hover:text-foreground"
+					classList={{ "opacity-0 focus-visible:opacity-100": !hover() }}
+					accessibilityLabel={props.space.name + " " + t("sidebar.newTask")}
+					onPress={() => compose(props.space.id)}
+				>
+					<Icon icon={Plus} size={16} />
+				</Button>
+				<Actions item={props.space} visible={hover()} />
+			</View>
+			<If when={open()}>
+				<WorkspaceTree id={props.space.id} />
+			</If>
+		</View>
+	);
+};
+
+/**
+ * Disclose tasks by default, keeping mounted resources within reach by count.
+ *
+ * @example
+ * <Group label="Tasks" count={1} icon={Target}><TaskRow task={task()} /></Group>
+ */
+const Group = (props: GroupProps) => {
+	const open = signal(!!props.expanded);
+	return (
+		<View>
+			<Button
+				onPress={() => open.update((v) => !v)}
+				class="h-8 flex-row items-center gap-2 rounded-[8px] pl-6 pr-2 hover:bg-sidebar-accent focus-visible:bg-sidebar-accent transition duration-150 motion-reduce:transition-none active:opacity-70"
+			>
+				<Icon icon={props.icon} size={16} />
+				<Text class="flex-1 text-[16px]">{props.label}</Text>
+				<Text class="text-xs text-muted-foreground">{props.count}</Text>
+			</Button>
+			<If when={open()}>{props.children}</If>
+		</View>
+	);
+};
+
+/**
+ * Fetch each collection separately so a missing local skill does not hide tasks.
+ *
+ * @example
+ * <WorkspaceTree id={space.id} />
+ */
+const WorkspaceTree = (props: {
+	/** Current workspace identifier for each scoped request. */
+	id: string;
+}) => {
+	const tasks = useQuery(() => taskList(props.id));
+	const skills = useQuery(() => mountedSkills(props.id));
+	const mounts = useQuery(() => workspaceMounts(props.id));
+	/**
+	 * Select the owning workspace before opening a specific mounted version.
+	 *
+	 * @example
+	 * navigate(mount)
+	 */
+	const navigate = (mount?: Mount) => {
+		batch(() => {
+			workspace.set(props.id);
+			go(mount ? { name: "benchmarks", mount } : { name: "skills" });
+		});
+	};
+	return (
+		<View>
+			<Group
+				label={t("sidebar.tasks")}
+				icon={Target}
+				count={tasks().data?.length ?? 0}
+				expanded
+			>
+				<Each of={tasks().data} key={(task) => task.id}>
+					{(task) => <TaskRow task={task()} />}
+				</Each>
+			</Group>
+			<Group
+				label={t("sidebar.benchmarks")}
+				icon={Columns3}
+				count={mounts().data?.length ?? 0}
+			>
+				<Each of={mounts().data} key={(m) => m.id}>
+					{(mount) => (
+						<Button
+							class="h-8 justify-center rounded-[8px] pl-12 pr-2 hover:bg-sidebar-accent focus-visible:bg-sidebar-accent transition duration-150 motion-reduce:transition-none active:opacity-70"
+							onPress={() => navigate(mount())}
+						>
+							<Text class="truncate">{mount().name}</Text>
+						</Button>
+					)}
+				</Each>
+			</Group>
+			<Group
+				label={t("sidebar.mountedSkills")}
+				icon={Puzzle}
+				count={skills().data?.length ?? 0}
+			>
+				<Each of={skills().data}>
+					{(name) => (
+						<Button
+							class="h-8 justify-center rounded-[8px] pl-12 pr-2 hover:bg-sidebar-accent focus-visible:bg-sidebar-accent transition duration-150 motion-reduce:transition-none active:opacity-70"
+							onPress={() => navigate()}
+						>
+							<Text class="truncate">{name()}</Text>
+						</Button>
+					)}
+				</Each>
+			</Group>
+		</View>
+	);
+};
+
+/**
+ * Restore the original task scope so follow-up actions target its workspace.
+ *
+ * @example
+ * <TaskRow task={task()} />
+ */
+const TaskRow = (props: {
+	/** Task in the current group or personal history. */
+	task: TaskSummary;
+}) => {
+	const hover = signal(false);
+	/**
+	 * Apply navigation only after the row has received a deliberate press.
+	 */
+	const select = () => {
+		batch(() => {
+			workspace.set(props.task.workspaceId);
+			go({ name: props.task.kind, id: props.task.id });
+		});
+	};
+	return (
+		<View
+			class="h-8 flex-row items-center rounded-[8px] pr-2 hover:bg-sidebar-accent focus-visible:bg-sidebar-accent transition duration-150 motion-reduce:transition-none active:opacity-70"
+			classList={{ "bg-sidebar-accent": page().id === props.task.id }}
+			onMouseEnter={() => hover.set(true)}
+			onMouseLeave={() => hover.set(false)}
+		>
+			<Button
+				class="h-full min-w-0 flex-1 justify-center"
+				classList={{
+					"pl-12": !!props.task.workspaceId,
+					"pl-2": !props.task.workspaceId,
+				}}
+				onPress={select}
+			>
+				<Text class="truncate text-[16px] font-medium">{props.task.title}</Text>
+			</Button>
+			<Actions item={props.task} visible={hover()} />
+		</View>
+	);
+};
+
+/**
+ * Use native menu focus and dismissal for both task and workspace commands.
+ *
+ * @example
+ * <Actions item={space} visible={hover()} />
+ */
+const Actions = (props: ActionsProps) => {
+	const open = signal(false);
+	const space = computed(() => "sourceKind" in props.item);
+	const name = computed(() =>
+		"name" in props.item ? props.item.name : props.item.title,
+	);
+	const pinned = computed(() =>
+		"pinned" in props.item ? props.item.pinned : props.item.pinnedAtMs !== null,
+	);
+	const removable = computed(
+		() =>
+			!("kind" in props.item) ||
+			props.item.kind === "work" ||
+			["completed", "failed", "stopped"].includes(props.item.status),
+	);
+	/**
+	 * Capture the selected item before the menu is dismissed.
+	 *
+	 * @example
+	 * change("rename")
+	 */
+	const change = (type: "rename" | "remove") => {
+		open.set(false);
+		edit.set({
+			type,
+			id: props.item.id,
+			name: name(),
+			kind: "sourceKind" in props.item ? props.item.sourceKind : "task",
+		});
+	};
+	/**
+	 * Use persisted pin ordering when the action completes.
+	 */
+	const pin = () => {
+		open.set(false);
+		const call = space()
+			? Native.pinWorkspace(props.item.id, !pinned())
+			: Native.pinTask(props.item.id, !pinned());
+		call.then(refresh).catch(report);
+	};
+	return (
+		<Menu
+			open={open()}
+			onOpenChange={({ open: value }) => open.set(value)}
+			popupClass="w-[188px] rounded-xl border border-border bg-background p-1 text-foreground shadow-lg"
+			align="end"
+			offset={4}
+			trigger={
+				<Button
+					class="text-muted-foreground hover:text-foreground"
+					classList={{
+						"opacity-0 focus-visible:opacity-100":
+							!props.visible && !open() && !pinned(),
+					}}
+					accessibilityLabel={t("sidebar.actions", { name: name() })}
+				>
+					<Icon icon={pinned() ? Pin : Ellipsis} size={16} />
+				</Button>
+			}
+		>
+			<MenuItem
+				class="h-[34px] flex-row items-center gap-2 rounded-md px-2 hover:bg-muted focus:bg-muted"
+				onSelect={pin}
+			>
+				<Icon icon={pinned() ? PinOff : Pin} size={16} />
+				<Text class="text-sm">
+					{pinned() ? t("common.unpin") : t("common.pin")}
+				</Text>
+			</MenuItem>
+			<MenuItem
+				class="h-[34px] flex-row items-center gap-2 rounded-md px-2 hover:bg-muted focus:bg-muted"
+				onSelect={() => change("rename")}
+			>
+				<Icon icon={SquarePen} size={16} />
+				<Text class="text-sm">{t("common.rename")}</Text>
+			</MenuItem>
+			<If when={space()}>
+				<MenuItem
+					class="h-[34px] flex-row items-center gap-2 rounded-md px-2 hover:bg-muted focus:bg-muted"
+					onSelect={() => {
+						open.set(false);
+						Native.openWorkspace(props.item.id).catch(report);
+					}}
+				>
+					<Icon icon={FolderOpen} size={16} />
+					<Text class="text-sm">{t("common.openFolder")}</Text>
+				</MenuItem>
+			</If>
+			<If when={removable()}>
+				<MenuItem
+					class="h-[34px] flex-row items-center gap-2 rounded-md px-2 text-destructive hover:bg-muted focus:bg-muted"
+					onSelect={() => change("remove")}
+				>
+					<Icon icon={Trash2} size={16} />
+					<Text class="text-sm">
+						{space() ? t("common.remove") : t("common.delete")}
+					</Text>
+				</MenuItem>
+			</If>
+		</Menu>
+	);
+};
+
+export { Shell };

@@ -1,11 +1,14 @@
-import { QueryClient } from "@tanstack/react-query";
+import { environmentManager, QueryClient } from "@tanstack/query-core";
 
-/** Shared server-state cache for the desktop application. */
+// NSH has timers and a live UI but no browser window. Enable client-side polling.
+environmentManager.setIsServer(() => false);
+
 const queryClient = new QueryClient({
 	defaultOptions: {
 		queries: {
 			refetchOnWindowFocus: false,
-			retry: 2,
+			retry: false,
+			staleTime: 15_000,
 		},
 	},
 });

@@ -1,0 +1,3 @@
+[workspace]
+members = ["ext/theoria-native"]
+resolver = "2"

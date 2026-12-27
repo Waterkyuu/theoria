@@ -1,33 +1,23 @@
-import i18n from "i18next";
-import { initReactI18next } from "react-i18next";
-import { enUS } from "./locales/en-us";
-import { zhCN } from "./locales/zh-cn";
+import { addTranslations } from "nsh/i18n";
+import { EN_US } from "./locales/en-US";
+import { ZH_CN } from "./locales/zh-CN";
 
-const LANGUAGE_STORAGE_KEY = "language";
-const initialLanguage =
-	localStorage.getItem(LANGUAGE_STORAGE_KEY) || navigator.language;
+type Placeholders<Text extends string> =
+	Text extends `${string}%{${infer Name}}${infer Rest}`
+		? Name | Placeholders<Rest>
+		: never;
 
-i18n.use(initReactI18next).init({
-	resources: {
-		"en-US": enUS,
-		"zh-CN": zhCN,
-	},
-	lng: initialLanguage,
-	fallbackLng: "en-US",
-	initAsync: false,
-	interpolation: {
-		escapeValue: false,
-	},
-});
+type Messages = {
+	[Key in keyof typeof EN_US]: Record<
+		Placeholders<(typeof EN_US)[Key]>,
+		string | number
+	>;
+};
 
-/**
- * Persists the active language whenever i18next reports a language change.
- *
- * @example
- * i18n.changeLanguage("zh-CN");
- */
-i18n.on("languageChanged", (language) => {
-	localStorage.setItem(LANGUAGE_STORAGE_KEY, language);
-});
+declare module "nsh/i18n" {
+	// eslint-disable-next-line @typescript-eslint/no-empty-object-type -- NSH exposes an interface for declaration merging.
+	interface Translations extends Messages {}
+}
 
-export default i18n;
+// NSH falls back from regional tags to the language and finally to English.
+addTranslations({ en: EN_US, "zh-CN": ZH_CN });

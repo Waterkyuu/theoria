@@ -1,0 +1,18 @@
+{
+	"extends": "./.nsh/tsconfig.json",
+	"compilerOptions": {
+		"paths": {
+			"~/*": ["./*"],
+			"nsh": ["./.nsh/types/nsh/index.d.ts"],
+			"nsh/*": ["./.nsh/types/nsh/*.d.ts"],
+			"*": ["./.nsh/types/*.d.ts"]
+		},
+		"strict": true,
+		"noFallthroughCasesInSwitch": true,
+		"noUnusedLocals": true,
+		"noUnusedParameters": true,
+		"resolveJsonModule": true,
+		"useDefineForClassFields": true
+	},
+	"include": ["**/*.ts", "**/*.tsx"]
+}

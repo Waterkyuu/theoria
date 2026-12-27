@@ -1,0 +1,12 @@
+[fmt]
+printWidth = 80
+useTabs = true
+tabWidth = 2
+semi = true
+singleQuote = false
+trailingComma = "all"
+
+[lint.rules]
+"no-dupe-keys" = "error"
+"typescript/no-explicit-any" = "error"
+"unicorn/filename-case" = ["error", { ignore = ['^App(\.test)?\.tsx$', '^(en-US|zh-CN)\.ts$'] }]

@@ -1,15 +1,11 @@
-import { useTranslation } from "react-i18next";
-import { PageHeader } from "@/components/share/page-header";
+import { Header } from "~/components/ui/controls";
+import { t } from "nsh/i18n";
 
-/** Renders the reserved Agent access page surface. */
-const AgentsPage = () => {
-	const { t } = useTranslation();
-
-	return (
-		<main className="flex h-dvh min-w-0 flex-1 flex-col overflow-hidden bg-canvas max-md:h-[calc(100dvh-4rem)]">
-			<PageHeader>{t("navigation.agentAccess")}</PageHeader>
-		</main>
-	);
+/**
+ * Keep the reserved route separate from the floating environment inspector.
+ */
+const Agents = () => {
+	return <Header title={t("sidebar.agents")} />;
 };
 
-export default AgentsPage;
+export { Agents };

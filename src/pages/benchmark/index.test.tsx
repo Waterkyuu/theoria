@@ -1,160 +1,72 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import "@testing-library/jest-dom/vitest";
-import { render, screen } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router";
-import { beforeEach, expect, it, vi } from "vitest";
-import i18n from "@/i18n";
-import BenchmarkPage from ".";
+import { expect, open, test } from "nsh/test";
 
-const { invoke } = vi.hoisted(() => ({ invoke: vi.fn() }));
-vi.mock("@tauri-apps/api/core", () => ({ invoke }));
-
-beforeEach(async () => {
-	await i18n.changeLanguage("en-US");
-	invoke.mockReset();
-	invoke.mockImplementation(async (command: string) => {
-		if (command === "list_benchmark_tags")
-			return [{ id: "code", name: "Coding", icon: "Code" }];
-		if (command === "list_benchmarks")
-			return [
-				{
-					id: "suite",
-					name: "Bug fixing",
-					description: "Repair a failing test",
-					tagId: "code",
-					author: "myself",
-					source: null,
-					archived: false,
-					versionId: "v1",
-					versionNumber: 1,
-					caseCount: 2,
-					createdAtMs: 1,
-				},
-			];
-		return [];
+test("publishing a case makes it available for a workspace evaluation", async () => {
+	const app = await open("../../App.tsx", {
+		host: { params: { temporary: true } },
+		platform: "macos",
+		width: 1440,
+		height: 1600,
 	});
+	await app.waitFor("label:Add workspace");
+	await app.press("label:Add workspace");
+	await app.waitFor("id:workspace-name");
+	await app.type("id:workspace-name", "Evaluation");
+	await app.press("role:button[Create]");
+	await app.waitFor("id:sidebar >> text:Evaluation");
+	await app.waitFor("id:task-prompt");
+	await app.press("text:Benchmark");
+	await app.press("Add new");
+	await app.waitFor("New benchmark");
+	await app.press("New benchmark");
+	await app.type("id:benchmark-name", "Counting");
+	await app.type("id:benchmark-description", "Check an answer");
+	await app.press("Create tag");
+	await app.waitFor("id:tag-name");
+	await app.type("id:tag-name", "Arithmetic");
+	await app.press("Confirm");
+	await app.waitFor("Arithmetic");
+	await app.type("id:case-name", "Addition");
+	await app.type("id:case-prompt", "What is two plus two?");
+	await app.type("id:expected-answer", "4");
+	await app.press("Publish");
+	await app.waitFor("role:button[Mount]");
+	await app.press("role:button[Mount]");
+	await app.waitFor("id:mount-targets >> role:button[Evaluation]");
+	await app.press("id:mount-targets >> role:button[Evaluation]");
+	await app.waitFor("Configure evaluation");
+	await app.press("Configure evaluation");
+	await app.waitFor("Check and run");
+	expect(app.enabled("role:button[Check and run]")).toBe(true);
 });
 
-it("shows published cards and forwards search and author filters to the catalog", async () => {
-	const user = userEvent.setup();
-	render(
-		<QueryClientProvider
-			client={
-				new QueryClient({ defaultOptions: { queries: { retry: false } } })
-			}
-		>
-			<MemoryRouter>
-				<BenchmarkPage />
-			</MemoryRouter>
-		</QueryClientProvider>,
-	);
-	expect(
-		await screen.findByRole("link", { name: "Bug fixing" }),
-	).toBeInTheDocument();
-	await user.type(screen.getByRole("searchbox"), "repair");
-	await user.click(screen.getByRole("button", { name: "Author" }));
-	await user.click(await screen.findByRole("button", { name: "MySelf" }));
-	expect(invoke).toHaveBeenLastCalledWith("list_benchmarks", {
-		request: {
-			search: "repair",
-			tagIds: [],
-			author: "myself",
-			sort: "newest",
-			page: 0,
+test("the editor shares tags with the catalog and returning reuses its first page", async () => {
+	let tags = 0;
+	let pages = 0;
+	const app = await open("../../App.tsx", {
+		host: { params: { temporary: true } },
+		platform: "macos",
+		width: 1280,
+		height: 920,
+		modules: {
+			"theoria-native": {
+				"Benchmarks.tags": () => {
+					tags++;
+					return [];
+				},
+				"Benchmarks.list": () => {
+					pages++;
+					return [];
+				},
+			},
 		},
 	});
-	expect(screen.getByRole("button", { name: "Mount" })).toBeInTheDocument();
-});
-
-it("styles the new benchmark trigger as the dark primary action", async () => {
-	render(
-		<QueryClientProvider
-			client={
-				new QueryClient({ defaultOptions: { queries: { retry: false } } })
-			}
-		>
-			<MemoryRouter>
-				<BenchmarkPage />
-			</MemoryRouter>
-		</QueryClientProvider>,
-	);
-	const addButton = await screen.findByRole("button", { name: "Add new" });
-	expect(addButton).toHaveClass("h-9");
-	expect(addButton).toHaveClass("w-[107px]");
-	expect(addButton).toHaveClass("rounded-md");
-	expect(addButton).toHaveClass("bg-surface-dark");
-	expect(addButton).toHaveClass("px-[10px]");
-	expect(addButton).toHaveClass("py-[9px]");
-	expect(addButton).toHaveClass("text-on-dark");
-});
-
-it("does not expose tag management from the Benchmark catalog", async () => {
-	render(
-		<QueryClientProvider client={new QueryClient()}>
-			<MemoryRouter>
-				<BenchmarkPage />
-			</MemoryRouter>
-		</QueryClientProvider>,
-	);
-
-	await screen.findByRole("button", { name: "Add new" });
-	expect(
-		screen.queryByRole("button", { name: "Manage tags" }),
-	).not.toBeInTheDocument();
-});
-
-it("shows a retryable catalog failure instead of an empty library", async () => {
-	invoke.mockRejectedValue(new Error("offline"));
-	const user = userEvent.setup();
-	render(
-		<QueryClientProvider
-			client={
-				new QueryClient({ defaultOptions: { queries: { retry: false } } })
-			}
-		>
-			<MemoryRouter>
-				<BenchmarkPage />
-			</MemoryRouter>
-		</QueryClientProvider>,
-	);
-	expect(await screen.findAllByRole("alert")).not.toHaveLength(0);
-	expect(
-		screen.queryByText("No benchmarks found. Create one or clear the filters."),
-	).not.toBeInTheDocument();
-	invoke.mockResolvedValue([]);
-	await user.click(screen.getAllByRole("button", { name: "Retry" })[1]);
-	expect(
-		await screen.findByText(
-			"No benchmarks found. Create one or clear the filters.",
-		),
-	).toBeInTheDocument();
-});
-
-it("renders the empty catalog message without a border and centered", async () => {
-	invoke.mockImplementation(async (command: string) => {
-		if (command === "list_benchmark_tags") return [];
-		if (command === "list_benchmarks") return [];
-		return [];
-	});
-	render(
-		<QueryClientProvider
-			client={
-				new QueryClient({ defaultOptions: { queries: { retry: false } } })
-			}
-		>
-			<MemoryRouter>
-				<BenchmarkPage />
-			</MemoryRouter>
-		</QueryClientProvider>,
-	);
-	const emptyMessage = await screen.findByText(
-		"No benchmarks found. Create one or clear the filters.",
-	);
-	const emptyState = emptyMessage.closest('[role="status"]');
-	expect(emptyState).not.toBeNull();
-	expect(emptyState).toHaveClass("text-center");
-	expect(emptyState).not.toHaveClass("border");
-	expect(emptyState).not.toHaveClass("border-dashed");
-	expect(emptyState).not.toHaveClass("border-hairline");
+	await app.press("text:Benchmark");
+	await app.waitFor("No benchmarks found. Create one or clear the filters.");
+	await app.press("Add new");
+	await app.press("New benchmark");
+	await app.waitFor("id:benchmark-name");
+	await app.press("Back to benchmarks");
+	await app.waitFor("No benchmarks found. Create one or clear the filters.");
+	expect(tags).toBe(1);
+	expect(pages).toBe(1);
 });
