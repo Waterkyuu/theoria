@@ -1,5 +1,5 @@
 use crate::errors::AppError;
-use crate::models::domain::task::{TaskKind, TaskStatus};
+use crate::models::domain::task::TaskKind;
 use crate::models::domain::workspace::WorkspaceSourceKind;
 use crate::repositories::task::TaskRepository;
 use crate::repositories::workspace::WorkspaceRepository;
@@ -124,12 +124,7 @@ impl TaskCleanupService {
         };
         match task.kind {
             TaskKind::Work => self.execution_service.stop_task_and_wait(task_id).await?,
-            TaskKind::Benchmark
-                if !matches!(
-                    task.status,
-                    TaskStatus::Completed | TaskStatus::Failed | TaskStatus::Stopped
-                ) =>
-            {
+            TaskKind::Benchmark if !task.status.is_terminal() => {
                 return Err(AppError::InvalidTask);
             }
             TaskKind::Benchmark => {}

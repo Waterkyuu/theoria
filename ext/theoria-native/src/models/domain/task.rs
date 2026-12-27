@@ -50,6 +50,11 @@ impl TaskStatus {
             _ => None,
         }
     }
+
+    /// Reports whether the lifecycle ended and cannot change without another Execution.
+    pub(crate) const fn is_terminal(self) -> bool {
+        matches!(self, Self::Completed | Self::Failed | Self::Stopped)
+    }
 }
 
 /// Determines which business owns a task's inputs and execution lifecycle.
@@ -269,4 +274,19 @@ pub(crate) struct TaskDetail {
     pub(crate) results: Vec<TaskAgentResult>,
     /// Complete ordered turn transcript for every Agent Execution.
     pub(crate) turns: Vec<TaskAgentTurn>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::TaskPermissions;
+
+    #[test]
+    fn accepts_only_supported_permission_identifiers() {
+        assert!(TaskPermissions::parse("read_only", "deny").is_some());
+        assert!(TaskPermissions::parse("allow_edits", "ask").is_some());
+        assert!(TaskPermissions::parse("allow_edits", "allow").is_some());
+        assert!(TaskPermissions::parse("write", "deny").is_none());
+        assert!(TaskPermissions::parse("read_only", "yes").is_none());
+        assert!(TaskPermissions::parse("", "").is_none());
+    }
 }

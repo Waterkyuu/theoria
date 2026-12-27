@@ -743,10 +743,7 @@ impl BenchmarkTaskRepository {
         }
         let current = TaskStatus::parse(&row.try_get::<String>("", "status")?)
             .ok_or_else(|| DbErr::Custom("Invalid task status".into()))?;
-        if matches!(
-            current,
-            TaskStatus::Completed | TaskStatus::Failed | TaskStatus::Stopped
-        ) {
+        if current.is_terminal() {
             return transaction.commit().await;
         }
         let finished: i64 = row.try_get("", "finished")?;
