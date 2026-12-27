@@ -1,11 +1,7 @@
-use crate::config::{
-    claude_config::{ClaudeConfigWatchEvent, ClaudeConfigWatcher, claude_settings_path},
-    codex_config::{CodexConfigWatchEvent, CodexConfigWatcher, codex_config_paths},
-};
+use crate::config::codex_config::{CodexConfigWatchEvent, CodexConfigWatcher, codex_config_paths};
 use crate::db::{connection::connect_sqlite_path, migration::Migrator};
 use crate::errors::AppError;
 use crate::libs::benchmark_verifier::SystemBenchmarkVerifier;
-use crate::libs::claude::ClaudeRuntimeSettingsCache;
 use crate::libs::codex::CodexRuntimeDefaultsCache;
 use crate::libs::{claude::SystemClaudeAdapter, codex::SystemCodexAdapter};
 use crate::repositories::{
@@ -30,8 +26,6 @@ use std::{path::PathBuf, sync::Arc};
 pub(crate) struct Services {
     /// Keep subscriptions alive for as long as their caches are used.
     _codex_watcher: Option<CodexConfigWatcher>,
-    /// Invalidates Claude settings on atomic file replacement.
-    _claude_watcher: Option<ClaudeConfigWatcher>,
     /// Workspace registrations and managed directories.
     pub(crate) workspaces: WorkspaceService,
     /// Frozen task inputs and history.
@@ -104,19 +98,6 @@ impl Services {
         if codex_watcher.is_some() {
             codex.enable();
         }
-        let claude = ClaudeRuntimeSettingsCache::default();
-        let cache = claude.clone();
-        let claude_watcher = claude_settings_path().and_then(|path| {
-            ClaudeConfigWatcher::start(path, move |event| match event {
-                ClaudeConfigWatchEvent::Changed => cache.invalidate(),
-                ClaudeConfigWatchEvent::Failed => cache.disable(),
-            })
-            .ok()
-            .flatten()
-        });
-        if claude_watcher.is_some() {
-            claude.enable();
-        }
         Ok(Self {
             workspaces: WorkspaceService::new(workspaces.clone(), root.clone()),
             tasks: TaskService::new(
@@ -139,11 +120,10 @@ impl Services {
             task_cleanup,
             runtime: AgentRuntime {
                 codex: SystemCodexAdapter::new(codex),
-                claude: SystemClaudeAdapter::new(claude),
+                claude: SystemClaudeAdapter::watch_settings(),
             },
             _profile: profile,
             _codex_watcher: codex_watcher,
-            _claude_watcher: claude_watcher,
         })
     }
 }

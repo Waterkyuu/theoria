@@ -25,7 +25,7 @@ const CODEX_RUN_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 const MAX_CODEX_CONFIG_BYTES: u64 = 1024 * 1024;
 const EVENT_QUEUE_CAPACITY: usize = 64;
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub(crate) struct SystemCodexAdapter {
     /// Shared cache of effective runtime defaults used by configuration reads.
     runtime_defaults_cache: CodexRuntimeDefaultsCache,

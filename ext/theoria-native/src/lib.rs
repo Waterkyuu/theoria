@@ -1,5 +1,4 @@
 mod config {
-    pub(crate) mod claude_config;
     pub(crate) mod codex_config;
     pub(crate) mod services;
 }

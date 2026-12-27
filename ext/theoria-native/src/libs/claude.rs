@@ -1,7 +1,6 @@
 pub(crate) mod activity;
 
 use super::process::{read_stream_events, terminate_child};
-use crate::config::claude_config::claude_settings_path;
 use crate::errors::AppError;
 use crate::libs::agent::{
     AgentAdapter, AgentExecutionConfig, AgentSessionRunOutput, AgentStatusAdapter,
@@ -13,7 +12,7 @@ use serde::Deserialize;
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
 use std::io::{self, Read};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
@@ -34,16 +33,17 @@ struct ClaudeAuthentication {
     authentication_method: Option<String>,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Clone, Default)]
 pub(crate) struct SystemClaudeAdapter {
     /// Shared cache of effective runtime settings used by authentication probes.
     runtime_settings_cache: ClaudeRuntimeSettingsCache,
 }
 
 impl SystemClaudeAdapter {
-    pub(crate) fn new(runtime_settings_cache: ClaudeRuntimeSettingsCache) -> Self {
+    /// Reuse local defaults only while their source files are being watched.
+    pub(crate) fn watch_settings() -> Self {
         Self {
-            runtime_settings_cache,
+            runtime_settings_cache: ClaudeRuntimeSettingsCache::watch(claude_settings_path()),
         }
     }
 }
@@ -128,7 +128,7 @@ struct ClaudeSettings {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) struct ClaudeRuntimeSettings {
+struct ClaudeRuntimeSettings {
     /// Effective model parsed from the local settings file.
     model: Option<String>,
     /// Effective reasoning effort parsed from the local settings file.
@@ -136,8 +136,7 @@ pub(crate) struct ClaudeRuntimeSettings {
 }
 
 /// Watched Claude runtime settings shared across probes.
-pub(crate) type ClaudeRuntimeSettingsCache =
-    super::settings_cache::SettingsCache<ClaudeRuntimeSettings>;
+type ClaudeRuntimeSettingsCache = super::settings_cache::SettingsCache<ClaudeRuntimeSettings>;
 
 #[derive(Debug, Deserialize)]
 struct StreamMessage {
@@ -278,6 +277,11 @@ fn authentication_from_status(status: &str) -> Result<ClaudeAuthentication, AppE
         logged_in: status.logged_in,
         authentication_method,
     })
+}
+
+/// Returns the single user-level settings file monitored for Claude defaults.
+fn claude_settings_path() -> Option<PathBuf> {
+    dirs::home_dir().map(|home| home.join(".claude").join("settings.json"))
 }
 
 /// Reads only the bounded user-level fields needed for the runtime status card.
